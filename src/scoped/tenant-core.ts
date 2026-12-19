@@ -153,7 +153,9 @@ function createTenantCore(options: ScopedHermesOptions, roots: ScopedRoots): Ten
     migrationSentinelPath: path.join(layout.skillsDir, ".scoped-skills-migrated"),
   });
 
-  const dbManager = new DatabaseManager(layout.memoryDir);
+  const dbManager = new DatabaseManager(layout.memoryDir, {
+    userMessageCustomTypes: config.userMessageCustomTypes,
+  });
   const dbLockPath = path.join(layout.memoryDir, ".pi-hermes-locks.sqlite");
 
   const core: TenantCore = {

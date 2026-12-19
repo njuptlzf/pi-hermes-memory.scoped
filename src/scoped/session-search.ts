@@ -43,13 +43,47 @@ import { isDatabaseClosedError } from "../store/db.js";
 import type { ScopedBackfillGate } from "./backfill-gate.js";
 import type { MemoryHistoryPort } from "./history-types.js";
 import { getIndexedMessageCount, searchSessions } from "../store/session-search.js";
-import { indexCurrentSession } from "../store/session-indexer.js";
+import { indexCurrentSession, upsertSessionFileMetadata } from "../store/session-indexer.js";
 import { createSharedToolResultRenderer } from "../tools/shared-output-view.js";
 import { searchResultView } from "../tools/tool-result-views.js";
 
 const DEFAULT_SNIPPET_CHARS = 1_200;
 const MAX_SNIPPET_CHARS = 4_000;
 const MAX_OUTPUT_CHARS = 50 * 1024;
+
+/**
+ * `session_files` metadata (#4, wired 2026-12-19). A tenant has no session
+ * directory, but `pruneOldSessions` (`session-indexer.ts:619-669`) still
+ * prefers the row when one exists: `sf.path IS NOT NULL AND sf.mtime_ms < cutoff`
+ * (`:636-638`). A synthetic path plus the host's last-activity signal
+ * (backfill `updatedAt`, or the live index instant) fills that branch without
+ * reading a file: 0 bytes, no JSONL, path only serves as the row key.
+ */
+const SCOPED_SESSION_FILE_PREFIX = "scoped-session://";
+
+function markScopedSessionFile(dbManager: DatabaseManager, sessionId: string, activityMs: number): void {
+  const path = `${SCOPED_SESSION_FILE_PREFIX}${sessionId}`;
+  upsertSessionFileMetadata(dbManager, path, sessionId, {
+    path,
+    size: 0,
+    mtimeMs: Number.isFinite(activityMs) ? Math.trunc(activityMs) : Date.now(),
+  });
+}
+
+/**
+ * `indexCurrentSession` plus the #4 `session_files` row. Both scoped index
+ * paths go through here so the mirror never holds a half state (a session with
+ * messages but no row would still fall to the `started_at` fallback).
+ */
+function indexScopedCurrentSession(
+  dbManager: DatabaseManager,
+  sessionManager: Parameters<typeof indexCurrentSession>[1],
+  activityMs = Date.now(),
+): ReturnType<typeof indexCurrentSession> {
+  const result = indexCurrentSession(dbManager, sessionManager);
+  if (result) markScopedSessionFile(dbManager, result.sessionId, activityMs);
+  return result;
+}
 
 interface ScopedSessionSearchResult {
   success: boolean;
@@ -225,7 +259,7 @@ export function attachScopedSessionIndex(
     noteHeader(ctx);
     await isReady; // dbManager is open; memory mirrors are seeded first
     try {
-      dbManager.withCorruptionRecovery(() => indexCurrentSession(dbManager, ctx.sessionManager));
+      dbManager.withCorruptionRecovery(() => indexScopedCurrentSession(dbManager, ctx.sessionManager));
     } catch (error) {
       reportScopedIndexFailure(error);
     }
@@ -235,7 +269,7 @@ export function attachScopedSessionIndex(
     noteHeader(ctx);
     await isReady;
     try {
-      dbManager.withCorruptionRecovery(() => indexCurrentSession(dbManager, ctx.sessionManager));
+      dbManager.withCorruptionRecovery(() => indexScopedCurrentSession(dbManager, ctx.sessionManager));
     } catch (error) {
       reportScopedIndexFailure(error);
     }
@@ -449,7 +483,11 @@ export async function backfillScopedHistoryOnce(
       getEntries: () => entries.filter((e) => e !== header),
     };
     const result = dbManager.withCorruptionRecovery(() =>
-      indexCurrentSession(dbManager, snapshot as Parameters<typeof indexCurrentSession>[1]));
+      indexScopedCurrentSession(
+        dbManager,
+        snapshot as Parameters<typeof indexCurrentSession>[1],
+        Date.parse(s.updatedAt),
+      ));
     if (result && !result.skipped) stats.sessionsIndexed++;
     stats.messagesIndexed += result?.messagesIndexed ?? 0;
     cursor[s.sessionId] = s.updatedAt;

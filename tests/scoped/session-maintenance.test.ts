@@ -305,27 +305,23 @@ describe("#4 A — retention prune (§7)", () => {
 });
 
 /**
- * #4 ephemeral-cleanup seam test — a FACT FINDING, not a wiring test.
+ * #4 / #20 ephemeral seam — the regression that keeps the prune unwired.
  *
- * Upstream's `pruneEphemeralReviewSessions` deletes sessions whose only
- * distinguishing signal is (a) no `session_files` row plus (b) a user message
- * carrying the `--no-session` review temp-file wrapper. In the scoped mirror
- * EVERY session satisfies (a) — the backfill indexes host `FileEntry[]`
- * arrays, never disk JSONL, so `session_files` stays empty by construction.
- * Whether the marker can reach (b) through `ctx.history.load()` was asserted
- * either way without evidence. This test constructs the tenant-side path
- * verbatim: a host-supplied user text block containing the wrapper, indexed
- * through the real backfill, then asks the upstream prune what it would do.
- *
- * The expected result is the DELETION of a legitimate conversation. That is
- * the fact that decides the wiring verdict: calling this function in the
- * scoped ready chain would add a data-loss defect, not recover a capability.
+ * Before #4 wired `session_files`, every scoped session had no file row
+ * (condition (a) was universal) and a host message carrying the review
+ * wrapper could match (b): `pruneEphemeralReviewSessions` deleted a
+ * legitimate conversation. #4's writer now stamps a `session_files` row for
+ * every indexed session (the backfill path: `updatedAt`; the live path:
+ * index time), so the upstream `NOT EXISTS (session_files)` branch is closed.
+ * This test keeps both halves pinned: the wrapper still reaches the LIKE
+ * predicate, but the row keeps the session alive.
  */
-describe("#4 ephemeral seam — tenant message surface can carry the review marker", () => {
-  it("10 — a host-loaded user message with the wrapper is indexed, then deleted by the upstream prune", async () => {
+describe("#4 ephemeral seam — the wired session_files row stops the upstream prune", () => {
+  it("10 — a host-loaded user message with the wrapper is indexed, but the session_files row stops the upstream prune", async () => {
     const marker = '<file name="%pi-hermes-prompt-%prompt.md">';
+    const updatedAt = new Date().toISOString();
     const port: RetPort = {
-      sessions: [{ sessionId: "quoted-marker", updatedAt: new Date().toISOString() }],
+      sessions: [{ sessionId: "quoted-marker", updatedAt }],
       entries: new Map([
         ["quoted-marker", [
           { type: "session", id: "quoted-marker", timestamp: new Date().toISOString(), cwd: "/data/u1/alpha" },
@@ -347,19 +343,45 @@ describe("#4 ephemeral seam — tenant message surface can carry the review mark
 
     const db = new DatabaseManager(handle.layout.memoryDir);
     try {
-      // Fact 1: the tenant mirror has no file row — condition (a) is universal.
+      // Fact 1: #4's writer stamps one row per indexed session — (a) is false.
       const fileRows = (db.getDb().prepare("SELECT COUNT(*) AS n FROM session_files").get() as { n: number }).n;
-      assert.equal(fileRows, 0, "fixture: scoped never writes session_files");
+      assert.equal(fileRows, 1, "wired #4: every indexed session has a session_files row");
+      const row = db.getDb().prepare("SELECT path, size, mtime_ms FROM session_files WHERE session_id = ?")
+        .get("quoted-marker") as { path: string; size: number; mtime_ms: number };
+      assert.equal(row.path, "scoped-session://quoted-marker", "synthetic path is the row key");
+      assert.equal(row.size, 0, "no file bytes: the tenant has no session directory");
+      assert.equal(row.mtime_ms, Date.parse(updatedAt), "mtime is the host's last-activity signal");
       // Fact 2: the host-supplied wrapper survives verbatim into m.content.
       const matched = (db.getDb().prepare("SELECT COUNT(*) AS n FROM messages WHERE content LIKE ?")
         .all('<file name="%pi-hermes-prompt-%prompt.md">%') as Array<{ n: number }>)[0]!.n;
       assert.equal(matched, 1, "host text blocks reach the LIKE predicate unchanged");
-      // Fact 3: the upstream prune therefore deletes this legitimate session.
+      // Fact 3: the session_files row closes the NOT EXISTS branch — no deletion.
       const removed = pruneEphemeralReviewSessions(db);
-      assert.equal(removed, 1, "upstream prune's signal collapses to content-only on a tenant mirror");
-      assert.deepEqual(sessionIds(handle), [], "wiring it into ready would silently delete a real conversation");
+      assert.equal(removed, 0, "the wired session_files row closes the NOT EXISTS branch");
+      assert.deepEqual(sessionIds(handle), ["quoted-marker"], "the legitimate session must survive");
     } finally {
       db.close();
     }
+  });
+
+  it("11 — session_files mtime is the host updatedAt (last activity), not the session header time", async () => {
+    const now = new Date().toISOString();
+    const old = "2020-01-01T00:00:00.000Z";
+    const p = retentionPort([
+      { id: "active-old-header", updatedAt: now, headerAt: old },
+      { id: "idle-recent-header", updatedAt: old, headerAt: now },
+    ]);
+    const root = tempRoot("updated-at-retention");
+    let handle = openTenant({ storageRoot: root, history: p });
+    await handle.ready;
+    await waitFor(() => sessionIds(handle).length === 2);
+
+    handle = await remountWithRetention(root, p, 1);
+    await handle.ready;
+    await waitFor(() => sessionIds(handle).length === 1);
+    assert.deepEqual(
+      sessionIds(handle), ["active-old-header"],
+      "#4 retention follows the host updatedAt signal, not the header timestamp",
+    );
   });
 });

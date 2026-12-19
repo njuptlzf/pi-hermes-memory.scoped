@@ -164,7 +164,7 @@ test("规则⑤：TASKS.md 总结段的 延后 行号集合与逐行判定表一
     if (/^(已发布|已实现|DONE)/.test(first)) released.add(n);
     else if (first === "延后") deferred.add(n);
   }
-  assert.ok(released.size > 0 && deferred.size > 0, "Status 列解析失败——规则⑤空转即失效");
+  assert.ok(released.size > 0, "Status 列解析失败——规则⑤空转即失效"); // deferred can be empty after all 延后 rows are wired (2026-12-19).
 
   // Summary paragraph: the sentence(s) starting at "remaining 延后 rows are".
   const start = lines.findIndex((l) => /remaining 延后 rows are/.test(l));
@@ -241,7 +241,7 @@ function backlogRowNumbers(tasksText: string): Set<number> {
 // target for how many rows stay unwired. Rows legitimately leave this set as
 // capabilities get wired (2026-12-15: six commands landed, 11 → 7), so the
 // floor is "enough rows to prove the parse works", not a historical count.
-function backlogStates(tasksText: string, minRows = 5): Map<number, Set<string>> {
+function backlogStates(tasksText: string, minRows = 4): Map<number, Set<string>> {
   const start = tasksText.indexOf("## Backlog");
   const end = tasksText.indexOf("## Upstream sync review", start);
   assert.ok(start >= 0 && end > start, "TASKS.md 缺 Backlog 节锚点——规则⑦空转即失效");
@@ -306,8 +306,8 @@ test("规则⑦：索引 Not wired 清单的状态词与 TASKS 逐行判定一�
   }
   // Same self-check rule as backlogStates: the floor proves the list parsed, it
   // is not a target. Wiring rows removes them from this checklist (12 → 8 on
-  // 2026-12-15 when six commands landed).
-  assert.ok(checked >= 5, `Not wired 清单解析异常（仅 ${checked} 行）——守卫不可用`);
+  // 2026-12-15 when six commands landed; 5 → 4 on 2026-12-19 when #4/#26 landed).
+  assert.ok(checked >= 4, `Not wired 清单解析异常（仅 ${checked} 行）——守卫不可用`);
   assert.deepEqual(
     mismatches,
     [],
@@ -589,7 +589,7 @@ test("规则⑫：非 wired 行须标注新七分类之一，且禁止未经证�
     }
   }
 
-  assert.ok(judged >= 5, `不做/延后行解析异常（${judged} 行）——守卫不可用`);
+  assert.ok(judged >= 4, `不做/延后行解析异常（${judged} 行）——守卫不可用`);
   assert.deepEqual(offenders, [], `判定理由不合格：${offenders.join("; ")}`);
 
   // The taxonomy must stay defined in one place, with all six names.

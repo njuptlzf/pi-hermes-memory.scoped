@@ -8,6 +8,13 @@ import assert from "node:assert/strict";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+// Windows keeps a transient handle on a spawned child's cwd directory after
+// `close` fires, so an immediate fs.rm of the fixture root races with handle
+// release and fails EBUSY. maxRetries rides out that race; it is a no-op on
+// POSIX. (Same "test handle isolation" class as project-rebinding.test.ts.)
+const rmFixture = (root: string): Promise<void> =>
+  fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+
 interface RunnerResult {
   code: number | null;
   stdout: string;
@@ -32,9 +39,25 @@ async function writeExecutable(file: string, content: string): Promise<void> {
 
 function runRunner(root: string, env: Record<string, string>): Promise<RunnerResult> {
   const { promise, resolve, reject } = Promise.withResolvers<RunnerResult>();
-  const child = spawn("bash", ["tests/run-all.sh"], {
+  // Windows' `bash` is WSL bash: it drops env vars passed through spawn()
+  // unless WSLENV lists them, and it uses a POSIX PATH. Inject the overrides
+  // as inline assignments inside bash instead — `$PWD` is the fixture root
+  // under both WSL and POSIX, so the `bin/` shim dir resolves identically.
+  // Forced Windows adaptation (same class as the cleanup maxRetries above).
+  const assignments: string[] = [];
+  for (const [key, value] of Object.entries(env)) {
+    if (key === "PATH") {
+      // Every caller passes PATH only to prepend the fixture's bin/ shims.
+      assignments.push('PATH="$PWD/bin:$PATH"');
+    } else {
+      assignments.push(`${key}=${JSON.stringify(value)}`);
+    }
+  }
+  const script = assignments.length
+    ? `${assignments.join(" ")} exec bash tests/run-all.sh`
+    : "exec bash tests/run-all.sh";
+  const child = spawn("bash", ["-c", script], {
     cwd: root,
-    env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stdout = "";
@@ -62,7 +85,7 @@ describe("tests/run-all.sh timeout guard", () => {
       assert.equal(result.code, 0);
       assert.match(result.stdout, /All 1 test files passed/);
     } finally {
-      await fs.rm(root, { recursive: true, force: true });
+      await rmFixture(root);
     }
   });
 
@@ -74,7 +97,9 @@ describe("tests/run-all.sh timeout guard", () => {
     await writeExecutable(path.join(bin, "npx"), "#!/bin/sh\nexit 0\n");
     await writeExecutable(
       path.join(bin, "timeout"),
-      `#!/bin/sh\nprintf '%s\\n' "$@" > "${timeoutArgs}"\nexit 124\n`,
+      // Relative path: WSL bash cannot write to a Windows `C:\...` path, and
+      // its cwd is the fixture root, so `timeout-args` lands beside the script.
+      `#!/bin/sh\nprintf '%s\\n' "$@" > timeout-args\nexit 124\n`,
     );
     try {
       const result = await runRunner(root, {
@@ -88,7 +113,7 @@ describe("tests/run-all.sh timeout guard", () => {
         ["--kill-after=5s", "0.1"],
       );
     } finally {
-      await fs.rm(root, { recursive: true, force: true });
+      await rmFixture(root);
     }
   });
 
@@ -101,7 +126,7 @@ describe("tests/run-all.sh timeout guard", () => {
         assert.match(result.stderr, new RegExp(`Invalid TEST_TIMEOUT: ${value}`));
       }
     } finally {
-      await fs.rm(root, { recursive: true, force: true });
+      await rmFixture(root);
     }
   });
 });

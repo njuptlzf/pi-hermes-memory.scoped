@@ -32,13 +32,15 @@ the fork only prunes its own mirror.
   `config.sessionRetentionDays > 0`; default 0 = no task at all.
 - `capabilities.dataRetention: true` (`provider.ts:143`, `:175`).
 - Eligibility: `session_files.mtime_ms < cutoff` OR
-  (`session_files.path IS NULL AND sessions.started_at < cutoff`). The fork never
-  writes `session_files`, so the second branch is the live path.
+  (`session_files.path IS NULL AND sessions.started_at < cutoff`). Since
+  2026-12-19 the fork writes `session_files` (CAP-29), so the first branch is
+  the live path for every indexed session.
 
 ## 4. What is missing
 
-`none` for the promise. A more precise clock (last-activity rather than
-session-start) would need `session_files` metadata — deferred, see CAP-29.
+`none` for the promise. The precise clock (last-activity rather than
+session-start) is now fed by `session_files` metadata — wired 2026-12-19, see
+CAP-29.
 
 ## 5. How to turn it on
 

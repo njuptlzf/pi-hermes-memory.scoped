@@ -10,6 +10,9 @@
 > Status: implemented 2026-11-26. Line numbers in §5 were re-verified against
 > the post-implementation tree — the pre-implementation anchors for the `ready`
 > chain and the backfill kickoff shifted by +1/+10 lines and are updated here.
+>
+> 2026-12-19 addendum: `session_files` materialisation was wired separately
+> (TASKS #4; CAP-29) — see `CAP-29-session-files-metadata.md` §3.
 
 ## 0. What this buys
 
@@ -52,8 +55,10 @@ already owns:
 4. **`pruneOldSessions` is a pure DB function.** `pruneOldSessions(dbManager,
    retentionDays)` (`session-indexer.ts:680-730`) only uses `dbManager.getDb()`;
    no env, no file, no spawn. Eligibility is `session_files.mtime_ms < cutoff` OR
-   (`session_files.path IS NULL AND sessions.started_at < cutoff`). Scoped never
-   writes `session_files`, so the fallback (`started_at`) is the live path.
+   (`session_files.path IS NULL AND sessions.started_at < cutoff`). Since
+   2026-12-19 scoped writes the `session_files` row (CAP-29), so the `mtime_ms`
+   branch is the live path for every indexed session; the `started_at` fallback
+   stays as the belt-and-braces path.
 5. **`started_at` is populated on every indexed session.** `indexSessionOnce`
    inserts `sessions.started_at = session.startedAt` (`session-indexer.ts:104-108`);
    the scoped backfill's header guard requires `timestamp` to be a non-empty
