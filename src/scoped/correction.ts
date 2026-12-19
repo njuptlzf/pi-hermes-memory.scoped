@@ -26,6 +26,7 @@ import { collectMessageParts } from "../handlers/message-parts.js";
 import type { MemoryStore } from "../store/memory-store.js";
 import { getMessageText } from "../types.js";
 import type { MemoryConfig } from "../types.js";
+import { projectUserMessage } from "../user-message.js";
 import { createBackgroundGate, type BackgroundGate } from "./background-gate.js";
 import type { MemoryCompletion } from "./completion-types.js";
 import { runMemoryOps } from "./memory-ops.js";
@@ -73,8 +74,9 @@ export function setupScopedCorrectionDetector(
   let turnsSinceLastCorrection = minTurns;
 
   pi.on("message_end", async (event) => {
-    if (event.message?.role !== "user") return;
-    const text = getMessageText(event.message);
+    const message = projectUserMessage(event.message, config.userMessageCustomTypes);
+    if (!message) return;
+    const text = getMessageText(message);
     if (!text) return;
     if (isCorrection(text, config)) {
       // Keep the most recent correction if several arrive in one turn.
@@ -98,7 +100,7 @@ export function setupScopedCorrectionDetector(
     turnsSinceLastCorrection = 0;
 
     try {
-      const parts = collectMessageParts(ctx.sessionManager.getBranch(), recentMessages);
+      const parts = collectMessageParts(ctx.sessionManager.getBranch(), recentMessages, config.userMessageCustomTypes);
       const promptBody = [
         "--- Current Memory ---",
         store.getMemoryEntries().join(ENTRY_DELIMITER) || "(empty)",

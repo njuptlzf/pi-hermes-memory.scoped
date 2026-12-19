@@ -964,6 +964,16 @@
       "baseBlob": null
     },
     {
+      "path": "tests/scoped/user-message-types.test.ts",
+      "status": "applied",
+      "surface": "scoped custom message types tests (#26)",
+      "change": "4 cases: review/flush projection, correction detection, session search index for configured userMessageCustomTypes",
+      "reason": "fork-owned coverage for the #26 wiring slice",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
+    },
+    {
       "path": "docs/fork/SESSION-REINDEX-DESIGN.md",
       "status": "applied",
       "surface": "fork documentation",
@@ -1729,6 +1739,26 @@
       "risk": "new",
       "anchors": [],
       "baseBlob": null
+    },
+    {
+      "path": "tests/project.test.ts",
+      "status": "applied",
+      "surface": "project detection / git worktree tests",
+      "change": "clear git's read-only loose-object bit (best-effort chmod walk) before removing each temp repo root, then rmSync with maxRetries",
+      "reason": "test handle isolation: git marks loose objects 0444; Windows fs.rmSync(force) hits EPERM on read-only files and maxRetries alone cannot clear the attribute. Same class as project-rebinding/prompt-injection entries.",
+      "risk": "edit",
+      "anchors": [],
+      "baseBlob": "7a2f9f9071c4d7ba0747e06c15069c3492dbc498"
+    },
+    {
+      "path": "tests/run-all-timeout.test.ts",
+      "status": "applied",
+      "surface": "tests/run-all.sh timeout-guard tests",
+      "change": "inject TEST_TIMEOUT/PATH as inline bash assignments instead of spawn env, have the fake timeout shim write its args to a relative path, and give temp-root cleanup maxRetries",
+      "reason": "test handle isolation: Windows' bash is WSL bash, which drops spawn env vars unless WSLENV lists them and uses a POSIX PATH; the fake C:\\... args path and EBUSY cleanup race both fail on Windows. Same class as project-rebinding/prompt-injection entries.",
+      "risk": "edit",
+      "anchors": [],
+      "baseBlob": "67de29f54a5cefe7fda5dfad82525f7d593880d0"
     }
   ]
 }

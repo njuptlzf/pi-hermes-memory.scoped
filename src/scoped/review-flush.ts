@@ -33,6 +33,7 @@ import type { MemoryStore } from "../store/memory-store.js";
 import { defaultMemoryConfig } from "../config.js";
 import { collectMessageParts } from "../handlers/message-parts.js";
 import { buildDirectReviewUserPrompt } from "../handlers/background-review.js";
+import { projectUserMessage } from "../user-message.js";
 import {
   DIRECT_FLUSH_SYSTEM_PROMPT,
   DIRECT_REVIEW_SYSTEM_PROMPT,
@@ -92,9 +93,13 @@ export interface ScopedReviewFlushOptions {
   readonly gate?: BackgroundGate;
 }
 
-function conversationParts(ctx: ExtensionContext, recentMessages: number): string[] | null {
+function conversationParts(
+  ctx: ExtensionContext,
+  recentMessages: number,
+  userMessageCustomTypes?: readonly string[],
+): string[] | null {
   try {
-    return collectMessageParts(ctx.sessionManager.getBranch(), recentMessages);
+    return collectMessageParts(ctx.sessionManager.getBranch(), recentMessages, userMessageCustomTypes);
   } catch {
     return null; // context already stale
   }
@@ -136,7 +141,7 @@ export function setupScopedReviewFlush(pi: ExtensionAPI, options: ScopedReviewFl
   let flushed = false;
 
   pi.on("message_end", async (event) => {
-    if (event.message?.role === "user") userMessages++;
+    if (projectUserMessage(event.message, config.userMessageCustomTypes)) userMessages++;
   });
 
   pi.on("turn_end", async (event, ctx) => {
@@ -157,7 +162,7 @@ export function setupScopedReviewFlush(pi: ExtensionAPI, options: ScopedReviewFl
     // Claim the shared slot before reading state. If correction detection holds
     // it, skip this round but keep the counters so a later turn still reviews.
     if (!gate.tryStart()) return;
-    const parts = conversationParts(ctx, recentMessages);
+    const parts = conversationParts(ctx, recentMessages, config.userMessageCustomTypes);
     if (!parts || parts.length === 0) {
       gate.finish();
       return;
@@ -199,7 +204,7 @@ export function setupScopedReviewFlush(pi: ExtensionAPI, options: ScopedReviewFl
     // Do not start a flush while a correction/review still holds the slot.
     // Flush is best-effort, so skipping beats a concurrent write at teardown.
     if (!gate.tryStart()) return;
-    const parts = conversationParts(ctx, flushRecentMessages);
+    const parts = conversationParts(ctx, flushRecentMessages, config.userMessageCustomTypes);
     if (!parts || parts.length === 0) {
       gate.finish();
       return;

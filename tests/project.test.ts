@@ -21,6 +21,36 @@ function git(cwd: string, ...args: string[]): void {
   });
 }
 
+/**
+ * Git marks loose objects read-only (0444). Windows refuses to unlink a
+ * read-only file, and fs.rmSync's maxRetries cannot clear that attribute, so
+ * retrying alone still fails EPERM. Clear the bit best-effort first, then
+ * remove. chmod is a no-op for the writable files on POSIX, so this stays
+ * cross-platform. (Same "test handle isolation" class as the other test
+ * cleanup divergences.)
+ */
+function removeTestTree(target: string): void {
+  if (fs.existsSync(target)) {
+    const pending = [target];
+    while (pending.length) {
+      const dir = pending.pop()!;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          pending.push(p);
+        } else {
+          try {
+            fs.chmodSync(p, 0o666);
+          } catch {
+            // best effort — rmSync below still reports any real failure
+          }
+        }
+      }
+    }
+  }
+  fs.rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+
 /** Real repo with one commit plus a linked worktree, since #120 is entirely about worktree layout. */
 function makeRepoWithWorktree(): { root: string; repo: string; worktree: string } {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hermes-project-")));
@@ -77,7 +107,7 @@ describe("git worktree project identity (#120)", () => {
         detectProject("projects-memory", repo).memoryDir,
       );
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      removeTestTree(root);
     }
   });
 
@@ -89,7 +119,7 @@ describe("git worktree project identity (#120)", () => {
         "my-project",
       );
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      removeTestTree(root);
     }
   });
 
@@ -104,8 +134,8 @@ describe("git worktree project identity (#120)", () => {
         "api",
       );
     } finally {
-      if (!legacyPreexisting) fs.rmSync(legacy, { recursive: true, force: true });
-      fs.rmSync(root, { recursive: true, force: true });
+      if (!legacyPreexisting) removeTestTree(legacy);
+      removeTestTree(root);
     }
   });
 
@@ -114,7 +144,7 @@ describe("git worktree project identity (#120)", () => {
     try {
       assert.strictEqual(detectProject("projects-memory", dir).name, path.basename(dir));
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeTestTree(dir);
     }
   });
 });
