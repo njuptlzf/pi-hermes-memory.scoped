@@ -206,6 +206,25 @@ does not re-derive the handling under time pressure.
   `divergences.json` with upstream's blob as `baseBlob`. Never resolve add/add
   with a blind `git checkout --ours` — confirm the superset relation first, or
   upstream-only test fixes are silently dropped.
+- **The fork-delta gate needs two refs, not one.** `scripts/upstream-divergence.mjs`
+  originally used a single `baseRef` (default `upstream/main`) for both jobs:
+  `readDivergence()` (the `git diff` whose rows become registered / unregistered /
+  stale) **and** `upstreamBlob()` (the non-blocking *moved-upstream* probe). That
+  is correct only while `upstream/main` still equals the pinned baseline. As soon
+  as upstream advances past the synced release (v0.13.1 → `f5bab07`, nine commits
+  of Effect refactor + OpenSpec + deletions), CI — which runs `git fetch --tags
+  upstream` — sees the moving tip and reports every new upstream file as
+  **unregistered fork divergence**, turning the gate red. A red gate of this
+  shape is an upstream-ahead signal, not fork drift: confirm by checking whether
+  plain `main` is red too (it was), and whether `unregistered` rows are all files
+  that simply do not exist at the baseline. Fix by **splitting the refs**: the
+  delta diff defaults to `registry.baselineCommit` (the release we synced to;
+  `--base` overrides), while `--upstream-ref` (default `upstream/main`) is used
+  only by the moved-upstream probe. The probe stays on the moving tip so it keeps
+  warning about the merge-conflict surface for the next drill (`moved-upstream`
+  is non-blocking, exit 0). Both the script and its workflow are fork-owned, so
+  this needs no `divergences.json` delta. Verify locally *after fetching upstream*
+  — expect `registered N · unregistered 0 · stale 0 · moved-upstream M`, exit 0.
 
 ## Post-merge impact review (after EVERY upstream sync)
 
