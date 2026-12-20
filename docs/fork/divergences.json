@@ -1,7 +1,7 @@
 {
   "$comment": "Fork-delta registry for njuptlzf/pi-hermes-memory.scoped (fork of chandra447/pi-hermes-memory). Read by scripts/upstream-divergence.mjs (`npm run upstream:check`). status=planned means we intend to diverge but have not yet; status=applied means we already do — the check fails if an `applied` entry stops diverging (upstream absorbed it, or the change was lost). baseBlob pins the upstream file at the baseline ref so the check can warn when upstream moves under us.",
-  "upstreamBaseline": "v0.13.0",
-  "baselineCommit": "dd852f871a8486a334d219b9cbada7b4cd96d775",
+  "upstreamBaseline": "v0.13.1",
+  "baselineCommit": "18a863a0b87fd369e95df2eb33fc1a04090282a9",
   "entries": [
     {
       "path": "src/paths.ts",
@@ -30,7 +30,7 @@
         "DEFAULT_CONFIG_PATH",
         "loadConfig"
       ],
-      "baseBlob": "e7b8e0c3a91df880bb92d2a739fd9187cf1eb5c3"
+      "baseBlob": "a34a4817783287be3747d30157da4b32642cf884"
     },
     {
       "path": "src/store/atomic-lock-coordinator.ts",
@@ -86,7 +86,7 @@
       "anchors": [
         "export default function"
       ],
-      "baseBlob": "7fa86d1bc47f4900ae1ee0e8c517ca57dd9e846f"
+      "baseBlob": "e3e95ba701375b11bab69dc148b49d0ca007960d"
     },
     {
       "path": "src/handlers/index-sessions.ts",
@@ -156,7 +156,7 @@
         "setRepairHint",
         "repairHint"
       ],
-      "baseBlob": "8ddb2fff12be43a1103868403096846d5fb8f381"
+      "baseBlob": "fbd3be473ab508bdc3c1ddd851d12bc963daaf6f"
     },
     {
       "path": "src/store/skill-store.ts",
@@ -168,7 +168,7 @@
       "anchors": [
         "AGENT_ROOT"
       ],
-      "baseBlob": "d22419ece25d2090af172c1bf184d6be0f90b772"
+      "baseBlob": "7405895e3880f2f062c269f8f75a58d65b2d8f87"
     },
     {
       "path": "src/handlers/auto-consolidate.ts",
@@ -228,7 +228,7 @@
       "anchors": [
         "buildMemoryTargetRoutingGuidance"
       ],
-      "baseBlob": "71db9f0174d08339d8b901cee1c498a0c0df4acc"
+      "baseBlob": "50801180b112d15c788165e88259864d088a40ee"
     },
     {
       "path": "package.json",
@@ -240,7 +240,7 @@
       "anchors": [
         "\"scripts\""
       ],
-      "baseBlob": "1f481519ae0a6bf476e99afb2e32737635880aec"
+      "baseBlob": "366739a2e4f355f98f1e5cd7b74229fa777c45f2"
     },
     {
       "path": "docs/fork/UPSTREAM-MAPPING.md",
@@ -457,7 +457,7 @@
       "reason": "the fork publishes under a different package name and version line than upstream",
       "risk": "edit",
       "anchors": [],
-      "baseBlob": "70fef6ca8f796d3d3ad459778a42c04b752f47d1"
+      "baseBlob": "15de19ad82a12fb5beda914b83d166247dd41878"
     },
     {
       "path": "docs/0.3/TASKS.md",
@@ -527,7 +527,7 @@
       "reason": "npm install in CI rewrites the name if drifted",
       "risk": "edit",
       "anchors": [],
-      "baseBlob": "a8d0b2f52819d9cf405926a674c8feb4c9ec0cf7"
+      "baseBlob": "8454b1c8265545003b91321ac89d6acf19dddeb6"
     },
     {
       "path": "scripts/check-production-install.mjs",
@@ -717,7 +717,7 @@
       "reason": "New store behavior (see src/store/memory-store.ts) needs its default and its override pinned where the upstream case already lives.",
       "risk": "edit",
       "anchors": [],
-      "baseBlob": "3bfbc261f389780799586a083a65c6aac88f67d8"
+      "baseBlob": "54ba6ca01fa82d2d3659d5e48d134811ea1bfd4c"
     },
     {
       "path": "tests/handlers/learn-memory.test.ts",
@@ -1748,7 +1748,7 @@
       "reason": "test handle isolation: git marks loose objects 0444; Windows fs.rmSync(force) hits EPERM on read-only files and maxRetries alone cannot clear the attribute. Same class as project-rebinding/prompt-injection entries.",
       "risk": "edit",
       "anchors": [],
-      "baseBlob": "7a2f9f9071c4d7ba0747e06c15069c3492dbc498"
+      "baseBlob": "288866ce3a976501e9c2f69c0fc3e671f1724773"
     },
     {
       "path": "tests/run-all-timeout.test.ts",
@@ -1759,6 +1759,36 @@
       "risk": "edit",
       "anchors": [],
       "baseBlob": "67de29f54a5cefe7fda5dfad82525f7d593880d0"
+    },
+    {
+      "path": "tests/store/skill-store.test.ts",
+      "status": "applied",
+      "surface": "store write-containment tests",
+      "change": "skip the five POSIX-only containment cases (4 symlink setups + 1 chmod read-only-source rename failure) on Windows via it(..., { skip: process.platform === \"win32\" })",
+      "reason": "Upstream v0.13.1 added these cases using fs.symlink (EPERM on Windows without Developer Mode) and a chmod 0o555 source dir (POSIX rename semantics); the assertions and the engine behavior are unchanged, only the platform gate. Same class as the other Windows-only test fixes.",
+      "risk": "edit",
+      "anchors": [],
+      "baseBlob": "97233606518c4c932aab041df979aee50e567f4f"
+    },
+    {
+      "path": "docs/fork/UPSTREAM-0131-REVIEW.md",
+      "status": "applied",
+      "surface": "fork documentation",
+      "change": "post-merge impact review for upstream v0.13.1 (5 commits, 28 files): four-question wiring assessment, projectSkillsLocation split verdict, merge-conflict resolutions, follow-up test fixes, carried risks",
+      "reason": "Fork-owned file; never conflicts on merge. The per-sync review is the archive of evidence, not an index. Registered so the CI gate accepts the new markdown file.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
+    },
+    {
+      "path": "docs/fork/capability/CAP-46-project-skills-location.md",
+      "status": "applied",
+      "surface": "fork documentation",
+      "change": "implementation-detail record for the projectSkillsLocation candidate: home already effective / repo not-applicable (TASKS #27, split)",
+      "reason": "Fork-owned capability record; never conflicts on merge. Registered so the CI gate accepts the new markdown file.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
     }
   ]
 }

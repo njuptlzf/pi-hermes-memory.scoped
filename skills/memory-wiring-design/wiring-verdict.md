@@ -180,6 +180,33 @@ Three historic false-verdict patterns:
   facts (thresholds, file paths, provider names) out of protocol and core. The
   product/fixture owns product facts.
 
+### Merge-drill edge cases learned on the v0.13.1 sync (2026-12-20)
+
+Two situations the drill did not anticipate; record them here so the next sync
+does not re-derive the handling under time pressure.
+
+- **`divergences.json` is not JSON-round-trip stable.** The registry is
+  hand-formatted; `JSON.stringify(JSON.parse(raw), null, 2)` does not reproduce
+  it byte-for-byte (whitespace / key order differ). A baseline re-pin must use
+  **targeted literal replacements** — replace only the `upstreamBaseline`,
+  `baselineCommit` and each changed `baseBlob` string in place — never a
+  load → edit → stringify write, which rewrites the whole file into an unrelated
+  diff and hides the real delta. Verify with `node -e "JSON.parse(...)"` plus
+  `npm run upstream:check:ci` (`registered N · unregistered 0 · stale 0 ·
+  moved-upstream 0`). Registering a new fork-owned markdown file is the same
+  targeted append before the closing `]`, with `status: applied`, `risk: new`,
+  `baseBlob: null`.
+- **Add/add conflict when both sides introduce the same path.** When upstream and
+  the fork each add the same file on their own branch (v0.13.1:
+  `tests/store/sqlite/driver.test.ts`, fork-side in an earlier commit, upstream
+  in #331), Git reports *add/add*, not a content merge — there is no common base
+  to diff. Inspect both versions before choosing: keep the fork copy **only if**
+  it is a strict superset (here the fork added the Windows EBUSY lock-holder-`exit`
+  wait that upstream's plain `holder.kill()` lacks), then register the delta in
+  `divergences.json` with upstream's blob as `baseBlob`. Never resolve add/add
+  with a blind `git checkout --ours` — confirm the superset relation first, or
+  upstream-only test fixes are silently dropped.
+
 ## Post-merge impact review (after EVERY upstream sync)
 
 The merge drill (`UPSTREAM-MAPPING.md` §4) lands the code; it does not answer the
@@ -347,4 +374,3 @@ When wiring lands a row onto a pending release, the same PR that flips
 release PR flips it to `已发布 vX` (rule: live-marker + released-version is the
 failure shape the guard cannot see per-row, so keep the marker text exact —
 `待 release` — for any future per-row gate).
-
