@@ -517,8 +517,8 @@ test("规则⑪：注册面清单的锚点存在，状态词与 TASKS 不矛盾"
   // 3. An anchor must actually contain a registration when it claims to. Spot-check
   //    the two most load-bearing ones so a bulk line shift cannot pass silently.
   const up = read("src/index.ts").split(/\r?\n/);
-  assert.match(up[86] ?? "", /resources_discover/, "index.ts:87 应仍是 resources_discover");
-  assert.match(up[295] ?? "", /session_start/, "index.ts:296 应仍是 session_start");
+  assert.match(up[143] ?? "", /resources_discover/, "index.ts:144 应仍是 resources_discover");
+  assert.match(up[378] ?? "", /session_start/, "index.ts:379 应仍是 session_start");
 
   // 4. Status words in the inventory must agree with the TASKS row it names.
   const rowStatus = new Map<number, string>();

@@ -13,9 +13,9 @@
 > Rules for wiring at all live in [`WIRING-CONTRACT.md`](WIRING-CONTRACT.md) and
 > [`WIRING-RATIONALE.md`](WIRING-RATIONALE.md).
 
-Last reconciled: 2026-12-09 at `40355bb`, fork line `0.12.0-scoped.4`,
-upstream base `0.12.0` (`upstream/main` has one untagged commit after the base:
-#326 — archived in `UPSTREAM-326-REVIEW.md`).
+Last reconciled: 2026-12-20 at `7b505ef`, fork line `0.13.0-scoped.3`,
+upstream base `0.13.0` (upstream `0.13.1` absorbed 2026-12-20 with no fork
+version bump — archived in `UPSTREAM-0131-REVIEW.md`).
 
 ## How to read this
 
@@ -100,6 +100,7 @@ upstream base `0.12.0` (`upstream/main` has one untagged commit after the base:
 | skill discovery / migration (**split**) | [CAP-43](capability/CAP-43-skill-discovery.md) | **→ TASKS #2** (已实现: discovery / 不做: migration) | discovery applicable-with-constraint · migration redundant (F3) | discovery: `pi.on("resources_discover")` → `{ skillPaths: [layout.skillsDir] }` gated by `skillsEnabled` |
 | startup migration / repair | [CAP-44](capability/CAP-44-startup-migration.md) | **→ TASKS #20** (不做) | not-applicable | — |
 | host-designated custom message types as user input | [CAP-45](capability/CAP-45-custom-message-types.md) | **→ TASKS #26** (已实现) | applicable-with-constraint | `ctx.config.userMessageCustomTypes` |
+| `projectSkillsLocation: "home" / "repo"` (**split**) | [CAP-46](capability/CAP-46-project-skills-location.md) | **→ TASKS #27** (不做: repo / 已生效: home) | home applicable · repo not-applicable | `ctx.config.projectSkillsLocation` (`"home"` default; `"repo"` dormant in tenant) |
 
 ## Not wired — go to the backlog, not here
 
@@ -113,6 +114,7 @@ written. Do not restate them here. Current not-wired capabilities and their rows
 | `/memory-sync-markdown` | #16 | 不做 |
 | prompt modes / `legacy-inject` | #19 | 不做 |
 | startup migration / repair | #20 | 不做 |
+| `projectSkillsLocation` ("repo" half) | #27 | 不做 |
 
 This list is a **navigational checklist only** — the row is the fact. If a row
 and this table disagree, the row wins.

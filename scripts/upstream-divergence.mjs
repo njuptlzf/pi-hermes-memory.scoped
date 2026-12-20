@@ -17,8 +17,16 @@
  *
  * Exit codes: 0 clean | 1 unregistered/stale (or moved under --strict) | 2 fatal.
  *
- * Flags: --base <ref> (default upstream/main), --json, --no-fetch, --strict,
+ * Flags: --base <ref> (default: registry baselineCommit, the release we synced
+ *        to; falls back to upstream/main if the registry has no baseline),
+ *        --upstream-ref <ref> (default upstream/main, used only for the
+ *        non-blocking "moved-upstream" probe), --json, --no-fetch, --strict,
  *        --no-color, --color.
+ *
+ * Two refs on purpose: the fork delta must be measured against the pinned
+ * baseline release, otherwise any upstream advance between syncs shows up as
+ * undeclared fork divergence. The moving tip is still probed for "moved"
+ * warnings (merge-conflict surface for the next drill).
  */
 
 import { execFileSync } from "node:child_process";
@@ -39,7 +47,9 @@ const option = (name, fallback) => {
   return value && !value.startsWith("--") ? value : fallback;
 };
 
-const baseRef = option("--base", "upstream/main");
+const baseFlag = option("--base", null);
+const upstreamRef = option("--upstream-ref", "upstream/main");
+let baseRef = baseFlag ?? "upstream/main";
 const jsonMode = flag("--json");
 const doFetch = !flag("--no-fetch");
 const strict = flag("--strict");
@@ -133,7 +143,7 @@ function readDivergence() {
 
 function upstreamBlob(path) {
   try {
-    return git(["rev-parse", `${baseRef}:${path}`]).trim();
+    return git(["rev-parse", `${upstreamRef}:${path}`]).trim();
   } catch {
     return null; // File does not exist upstream (fork-only addition).
   }
@@ -200,6 +210,10 @@ function render(registry, result) {
 
 function main() {
   const registry = readRegistry();
+  // Default the delta base to the pinned baseline release, not the moving tip.
+  if (!baseFlag) {
+    baseRef = registry.baselineCommit ?? registry.upstreamBaseline ?? "upstream/main";
+  }
   if (doFetch) fetchUpstream();
   const divergence = readDivergence();
   const result = classify(registry, divergence);

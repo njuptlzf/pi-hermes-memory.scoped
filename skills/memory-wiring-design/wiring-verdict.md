@@ -180,6 +180,52 @@ Three historic false-verdict patterns:
   facts (thresholds, file paths, provider names) out of protocol and core. The
   product/fixture owns product facts.
 
+### Merge-drill edge cases learned on the v0.13.1 sync (2026-12-20)
+
+Two situations the drill did not anticipate; record them here so the next sync
+does not re-derive the handling under time pressure.
+
+- **`divergences.json` is not JSON-round-trip stable.** The registry is
+  hand-formatted; `JSON.stringify(JSON.parse(raw), null, 2)` does not reproduce
+  it byte-for-byte (whitespace / key order differ). A baseline re-pin must use
+  **targeted literal replacements** — replace only the `upstreamBaseline`,
+  `baselineCommit` and each changed `baseBlob` string in place — never a
+  load → edit → stringify write, which rewrites the whole file into an unrelated
+  diff and hides the real delta. Verify with `node -e "JSON.parse(...)"` plus
+  `npm run upstream:check:ci` (`registered N · unregistered 0 · stale 0 ·
+  moved-upstream 0`). Registering a new fork-owned markdown file is the same
+  targeted append before the closing `]`, with `status: applied`, `risk: new`,
+  `baseBlob: null`.
+- **Add/add conflict when both sides introduce the same path.** When upstream and
+  the fork each add the same file on their own branch (v0.13.1:
+  `tests/store/sqlite/driver.test.ts`, fork-side in an earlier commit, upstream
+  in #331), Git reports *add/add*, not a content merge — there is no common base
+  to diff. Inspect both versions before choosing: keep the fork copy **only if**
+  it is a strict superset (here the fork added the Windows EBUSY lock-holder-`exit`
+  wait that upstream's plain `holder.kill()` lacks), then register the delta in
+  `divergences.json` with upstream's blob as `baseBlob`. Never resolve add/add
+  with a blind `git checkout --ours` — confirm the superset relation first, or
+  upstream-only test fixes are silently dropped.
+- **The fork-delta gate needs two refs, not one.** `scripts/upstream-divergence.mjs`
+  originally used a single `baseRef` (default `upstream/main`) for both jobs:
+  `readDivergence()` (the `git diff` whose rows become registered / unregistered /
+  stale) **and** `upstreamBlob()` (the non-blocking *moved-upstream* probe). That
+  is correct only while `upstream/main` still equals the pinned baseline. As soon
+  as upstream advances past the synced release (v0.13.1 → `f5bab07`, nine commits
+  of Effect refactor + OpenSpec + deletions), CI — which runs `git fetch --tags
+  upstream` — sees the moving tip and reports every new upstream file as
+  **unregistered fork divergence**, turning the gate red. A red gate of this
+  shape is an upstream-ahead signal, not fork drift: confirm by checking whether
+  plain `main` is red too (it was), and whether `unregistered` rows are all files
+  that simply do not exist at the baseline. Fix by **splitting the refs**: the
+  delta diff defaults to `registry.baselineCommit` (the release we synced to;
+  `--base` overrides), while `--upstream-ref` (default `upstream/main`) is used
+  only by the moved-upstream probe. The probe stays on the moving tip so it keeps
+  warning about the merge-conflict surface for the next drill (`moved-upstream`
+  is non-blocking, exit 0). Both the script and its workflow are fork-owned, so
+  this needs no `divergences.json` delta. Verify locally *after fetching upstream*
+  — expect `registered N · unregistered 0 · stale 0 · moved-upstream M`, exit 0.
+
 ## Post-merge impact review (after EVERY upstream sync)
 
 The merge drill (`UPSTREAM-MAPPING.md` §4) lands the code; it does not answer the
@@ -347,4 +393,3 @@ When wiring lands a row onto a pending release, the same PR that flips
 release PR flips it to `已发布 vX` (rule: live-marker + released-version is the
 failure shape the guard cannot see per-row, so keep the marker text exact —
 `待 release` — for any future per-row gate).
-

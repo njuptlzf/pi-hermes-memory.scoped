@@ -14,12 +14,14 @@ CAP records carry implementation detail (`file:line`, call chain, risks) and
 questions → the CAP record; "which capability is which" → the index. When asked
 "what's next", answer only from this tracker.
 
-Status verified **2026-12-18** for `v0.13.0-scoped.3`
-(fork line continues on the upstream `0.13.0` base).
+Status verified **2026-12-20** for `v0.13.0-scoped.3`
+(fork line continues on the upstream `0.13.0` base; upstream `0.13.1` was absorbed
+2026-12-20 with no fork version bump — see `docs/fork/UPSTREAM-0131-REVIEW.md`).
 Current fork tag: `v0.13.0-scoped.3` (upstream base **0.13.0**, engine absorbed 2026-12-12
 in PR #93 — the SQLite driver swap (#331) changes no public shape the
-scoped layer uses; see `docs/fork/UPSTREAM-0130-REVIEW.md`; divergences baseline
-re-pinned to `v0.13.0`). Tenant pool (#23) shipped in `.2` (PR #64,
+scoped layer uses; see `docs/fork/UPSTREAM-0130-REVIEW.md`; upstream `0.13.1`
+absorbed 2026-12-20 — see `docs/fork/UPSTREAM-0131-REVIEW.md`; divergences baseline
+re-pinned to `v0.13.1`). Tenant pool (#23) shipped in `.2` (PR #64,
 calibration #65), procedural skills (#1/#2/#11, PR #73) in `.3`; the switch-honoring
 fix (skillsEnabled/quickCheckOnOpen, PR #77) and flush-family knobs (#25, PR #79) ship
 in `.4`; the six serverable-command port (#96) and the phantom-command-hint fix (#97)
@@ -202,6 +204,7 @@ it is deliberate rather than lost work — see `docs/fork/WIRING-RATIONALE.md`.
 | 24 | 已实现 | Config-switch honoring audit (axis the 23-row feature backlog never tracked): every `MemoryConfig` field a host can fold via `options.config` must actually be read at the scoped mount/construction site | audit 2026-12-06: 43 fields; read via fold (`tenant-core.ts`) or store (`memory-store.ts:160-175/611-613` — memoryMode family, failureInjection family, overflow family all honored through the store's own config reads); unread found: `skillsEnabled`, `quickCheckOnOpen` (both fixed, see Done row), and the flush family | flush family re-verdict → split out as row #25 with design `P7-FLUSH-KNOBS-DESIGN.md`. `flushOnCompact`+`flushCompactTimeoutMs` stay legitimately unwired: the host never emits `session_before_compact` (agent-chat server: zero emitters) — the inert-event class; re-open only if the provider `compact()` port gains a flush hook | per-field: restate in host-expected behavioral language (WIRING-CONTRACT gate 1) before wiring any further audit find |
 | 25 | 已实现 | Flush-knob wiring (`flushOnShutdown` / `flushMinTurns` / `flushRecentMessages`) — re-adjudication of P4 §4.4's superseded non-goal | **DONE — released in `0.12.0-scoped.4` (PR #79)**. Was: all three reach the tenant through `foldConfig` and were unread; worse, scoped gated the shutdown flush on `reviewEnabled` (`review-flush.ts:183`), which upstream never does (`background-review.ts:201` consumes it; flush is gated by `flushOnShutdown`, `session-flush.ts:285`) — disabling review silently killed the last-chance save. `flushMinTurns` (upstream default 6) sat frozen at an implicit ~1 (`turnsSinceReview === 0`), and flush shared review's `reviewRecentMessages` budget where upstream keeps two | **Design: `docs/fork/P7-FLUSH-KNOBS-DESIGN.md`** §2/§6 (three one-line gate/budget sites in `review-flush.ts`, zero upstream files; R1 = short sessions stop flushing by upstream default — aligned and documented) |
 | 26 | 已实现 | Custom message types as user input (upstream #326) | `src/user-message.ts` (`projectUserMessage` / `userMessageFromEntry`); `MemoryConfig.userMessageCustomTypes` (`types.ts:151`) | 接线前(2026-12-19): 延后 — engine merged (PR #83) but no fork call site passed the type list (`review-flush.ts:97` / `correction.ts:101` called `collectMessageParts` with 2 args, `session-search.ts` shims called `parseSessionManagerSnapshot` with 1, `tenant-core.ts:146` built `DatabaseManager` with 1). 现状: **已接** — all four sites pass `config.userMessageCustomTypes`: `review-flush.ts` conversationParts/collectMessageParts (3 args) plus the message_end counter via `projectUserMessage`; `correction.ts` message_end gate + collectMessageParts; `session-search.ts` `indexCurrentSession` -> parseSessionManagerSnapshot(session, dbManager.userMessageCustomTypes); `tenant-core.ts:156` `new DatabaseManager(layout.memoryDir, { userMessageCustomTypes: config.userMessageCustomTypes })`. New `tests/scoped/user-message-types.test.ts` (4 cases) | **已接** — policy-shaped, zero upstream files; `userMessageCustomTypes` is an upstream `MemoryConfig` field folded from `options.config`. |
+| 27 | 不做 | `projectSkillsLocation: "home" / "repo"` (**split**) | `MemoryConfig.projectSkillsLocation` (`types.ts:28,160`), validator `config.ts:29,73-74,121`; `SkillStore.setProjectContext` (`skill-store.ts`) + `resolveProjectSkillDiscovery` / `registerProjectSkillDiscoveryHandler` (`index.ts:106-127,391`) gained optional `location` / `trusted` | 接线前(2026-12-20): new upstream field, no scoped caller. 现状: **home** (default) already effective — skills live under `layout.skillsDir` inside the tenant root; scoped builds `SkillStore` with `projectSkillsDir: null` / `projectName: null` (`tenant-core.ts:147-154`), never calls `setProjectContext`, and discovery returns `[layout.skillsDir]` (`entry.ts:677-679`). **repo** 不做 — not-applicable: it needs `<worktreeTop>/.agents/skills` plus Pi's `isProjectTrusted(ctx)` (`index.ts:106-127,391`); a tenant root has neither — the project axis is a host-injected slug (`entry.ts:290`, `provider.ts`), not a git worktree path with a trust flag (TASKS #7/#14). | **split, both faces settled** — home 已生效 (default; no code change, additive-with-constraint, zero upstream files); repo **不做 — not-applicable** (no worktree path / Pi project-trust signal inside a tenant). Re-open only if a host injects a per-tenant worktree root AND a trust signal. Evidence `docs/fork/UPSTREAM-0131-REVIEW.md` §Q3; detail `capability/CAP-46-project-skills-location.md`. |
 
 Not in this backlog because already wired through the shared engine or scoped
 adapter: persistent memory/failure writes, `memory_search` with a per-scope
@@ -284,6 +287,31 @@ upstream tag**. Full four-question review: `docs/fork/UPSTREAM-326-REVIEW.md`.
   `0.12.0-scoped.4`. The divergence baseline **was** re-pinned to `8fc3f1e` by
   the drill (recorded as `v0.12.0+#326 (untagged 8fc3f1e)`); the gate went
   147/13/0/5 → 144/0/0/0. A later `v0.12.1` release triggers the normal drill.
+
+## Upstream sync review — 2026-12-20 (v0.13.1, not a release)
+
+`upstream/main` advanced `v0.13.0` (`dd852f8`) → `v0.13.1` (`18a863a`): 5 commits
+(4 substantive), 28 files, +2625/−99. Trigger: the fork-delta gate went red on an
+unrelated PR because it compares to `upstream/main`, not the last merged tag.
+Full four-question review: `docs/fork/UPSTREAM-0131-REVIEW.md`.
+
+- **Wired capabilities affected**: none broken. Every changed export gained a
+  trailing optional parameter (`resolveProjectSkillDiscovery`,
+  `registerProjectSkillDiscoveryHandler`, `SkillStore.setProjectContext`) and the
+  scoped layer calls none of them; `npm run check` clean on the merged tree.
+- **Free gains**: short-CJK literal fallback (#291/#295) rides the unchanged
+  `searchMemories` (`retrieval.ts:96`) into CAP-02/03; `/memory-pin` parsing +
+  `#`-pin validation and frontmatter-preserving skill edits land on wired rows
+  #9/#11. Overflow episode sidecar (#284) is now written for scoped stores but
+  has no scoped sweep caller — noted, not wired.
+- **New candidate**: `projectSkillsLocation: "home" / "repo"` — split — home
+  (default) already effective, repo **不做 — not-applicable** (no worktree path /
+  Pi project-trust signal inside a tenant). Backlog row **#27**; detail
+  `capability/CAP-46-project-skills-location.md`.
+- **No version bump**: upstream cut a tag but no behavior change reaches a host,
+  so the fork stays `0.13.0-scoped.3`. The divergence baseline was re-pinned to
+  `v0.13.1` / `18a863a`; the gate returned to 165/0/0/0 (163 + the review and
+  CAP-46 records). Full suite 88/88, docs-sync 16/16.
 
 ## P3 — CI auto-publish (deferred; lowest priority, after the 22 candidates)
 
