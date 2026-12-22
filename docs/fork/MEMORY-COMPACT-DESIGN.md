@@ -12,6 +12,8 @@
 > Status: implemented (§2 landed with the host port slice; see TASKS.md #12).
 > Host-side port is in agent-chat main (`记忆维护动作端口设计稿.md`, PR #30):
 > `compact()` + `capabilities.memoryCompaction` + `requiresMemoryCompaction`.
+> §9 (2026-12-22) adds the `/memory-consolidate` command port and the project
+> pass; the host port above is unchanged.
 
 ## 0. What this buys
 
@@ -23,9 +25,11 @@
   **grace window** is active (`overflowGraceActive`, `memory-store.ts:173-176`),
   the automatic consolidation is deliberately deferred and the error text
   instructs the caller to *"consolidate manually first"* — but in a host there
-  is **no manual path**: upstream's `/memory-consolidate` is a
-  `pi.registerCommand` (`src/handlers/auto-consolidate.ts:636`), whose output has no consumer
-  mode (AGENTS forced class), and the scoped entry never mounts it. The grace
+  is **no manual path**: 接线前(2026-11-28) upstream's
+  `/memory-consolidate` was a `pi.registerCommand`
+  (`src/handlers/auto-consolidate.ts:636`) the scoped entry never mounted
+  (the "no consumer" judgement — later corrected, see §9; the real forced
+  constraint is the transport, not the command form). The grace
   window is a dead letter: the tenant can only retry-and-refuse until the
   window lapses. A second degraded mode: with no `complete` injected,
   consolidation never runs at all and stores only reject.
@@ -345,3 +349,83 @@ time to the platform name `historyReindex`.
 | ConsolidationResult deferred semantics | `types.ts:192-215` | yes |
 | guardCompletion bounds apply to injected complete | `completion-guard.ts` (P2) | yes |
 | host naming compact/memoryCompaction | agent-chat `记忆维护动作端口设计稿.md` §2.2/§3 | yes |
+
+## 9. Command port + project pass (2026-12-22)
+
+The command form upstream registers at `auto-consolidate.ts:626`
+(`registerConsolidateCommand`) is now ported as a **fork-owned** command in
+`src/scoped/maintenance-commands.ts:65-135`, mounted at `entry.ts:811`. The
+judgement that blocked it ("a command form has no consumer") was wrong on
+upstream's own evidence (AGENTS.md §"a registerCommand handler is not a forced
+constraint": `loader.js:191`, `runner.js:361-398`, `agent-session.js:715`).
+What *is* forced is the transport: upstream's handler reaches
+`runDirectMemoryCompletion(ctx.model / ctx.modelRegistry)` and falls through to
+`execChildPrompt` (a `pi.exec` subprocess) when no direct context is present
+(`auto-consolidate.ts:321-450`); a tenant command context has neither, so the
+port calls `runCompaction` — the same `runScopedCompaction` closure behind
+`handle.compact()` and the provider `compact()` port. One implementation, two
+surfaces; they cannot drift.
+
+### 9.1 Shared definitions (`entry.ts:584-637`)
+
+- `compactPasses()` (`entry.ts:594-598`) is the single target list:
+  `memory` + `failure` on the layered `store`, plus `project` when the host
+  bound a project store (`#7`). Upstream consolidates a bound project store too
+  (`src/index.ts:469-475`, toolTarget `project`), so the command mirrors it.
+  `user` is still absent from `CompactionTarget` — the cross-scope profile is
+  never a pass (R6).
+- `runCompaction(onStart)` (`entry.ts:599-614`): `await ready`, then
+  `projectStore.loadFromDisk()` when bound. The core `ready` promise loads scope
+  + profile only; upstream loads the project store lazily before tool use
+  (`src/index.ts:246`). Without the load an over-cap project store measures as
+  0 chars and the project pass reports a false no-op (found by test 10).
+- The command's deps are `{ targets: compactPasses().map(p => p.target),
+  compact: runCompaction }`; the handler prints one line per target
+  (`memory: ✅ consolidated` / `⏭️ within goal` / `❌ error`) and the
+  `no-completion` / `deferred` outcomes as notices, not throws.
+
+### 9.2 Project pass mechanics
+
+- `CompactionTarget = "memory" | "failure" | "project"` (`compaction.ts:53`);
+  `CompactionPass` (`compaction.ts:75-79`) carries `{ target, store }` so the
+  project pass reads and writes the project store, not the scope store.
+- `entryTargetFor(pass)` (`compaction.ts:100-105`) maps `project → "memory"`:
+  the project store holds MEMORY entries under the tool-facing label
+  `"project"`.
+- `consolidateViaCompletion(store, { target, toolTarget: "project", complete })`
+  (`compaction.ts:129-134`) passes `projectStore: store` into `runMemoryOps`
+  (`consolidation.ts:72-80`, `memory-ops.ts:69`) — without that binding
+  upstream `applyReviewOperations` refuses the plan with "Project memory is
+  unavailable." (`review-memory-ops.ts:558-564`).
+- `runScopedCompaction` takes `passes` (default `[memory, failure]` on
+  `options.store`) and walks them sequentially under ONE gate claim
+  (`compaction.ts:149-174`).
+
+### 9.3 Impact surface
+
+| File | Change |
+| --- | --- |
+| `src/scoped/maintenance-commands.ts` (new) | `registerConsolidateCommand` + `registerIndexSessionsCommand` |
+| `src/scoped/compaction.ts` | `CompactionTarget` gains `project`; `CompactionPass`; `passes` option |
+| `src/scoped/consolidation.ts` | forwards `projectStore: store` when `toolTarget === "project"` |
+| `src/scoped/memory-ops.ts` | `projectStore` option on `RunMemoryOpsOptions` |
+| `src/scoped/entry.ts` | `compactPasses` / `runCompaction` / `runSessionReindex` closures; command registration at `:811-815`; project store load in `runCompaction` |
+| `tests/scoped/compaction.test.ts` | test 10 (project pass), 11 (within-goal project noop) |
+| `tests/scoped/commands.test.ts` | tests 6-9 (both commands) |
+| `tests/scoped/phantom-hints.test.ts` | the two commands removed from the phantom list; guide rows now assert the real commands |
+
+No upstream file is touched (`divergences.json` unchanged).
+
+### 9.4 Tests added
+
+- `commands.test.ts` 6: `/memory-consolidate` over-goal pass pays the injected
+  completion once and reports `memory: ✅ consolidated`; store ends ≤ goal.
+- 7: no completion capability → notice "without a completion capability", no throw.
+- 8: `/memory-index-sessions` walks the injected history port into this
+  tenant's mirror; output reports `Sessions processed: 2` and database totals
+  2 sessions / 2 messages (the open-time backfill may already have indexed
+  them, in which case the full pass reports `Sessions indexed: 0`).
+- 9: no history port → notice carries `SCOPED_REINDEX_NO_HISTORY_PORT`.
+- `compaction.test.ts` 10/11: bound project store is its own pass (entries
+  shrink under target `project`, toolTarget `project`); within-goal project
+  store is a free no-op.

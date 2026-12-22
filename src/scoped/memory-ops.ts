@@ -28,6 +28,12 @@ export interface RunMemoryOpsOptions {
   readonly requireShrink?: boolean;
   /** Restrict every emitted operation to this target. */
   readonly expectedTarget?: ReviewMemoryOperation["target"];
+  /**
+   * Project store for operations whose target is `project` (the project pass
+   * of a manual compaction). Absent/null = project target unavailable, the
+   * upstream `applyReviewOperations` refusal.
+   */
+  readonly projectStore?: MemoryStore | null;
 }
 
 export interface MemoryOpsOutcome {
@@ -66,7 +72,7 @@ export async function runMemoryOps(options: RunMemoryOpsOptions): Promise<Memory
   if (operations.length === 0) return { appliedCount: 0, ok: true };
 
   try {
-    const applied = await applyReviewOperations(store, null, operations, null, null, {
+    const applied = await applyReviewOperations(store, options.projectStore ?? null, operations, null, null, {
       requireAtomicShrink: options.requireShrink === true,
       expectedTarget: options.expectedTarget,
       signal,

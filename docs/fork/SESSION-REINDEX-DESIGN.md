@@ -5,9 +5,11 @@
 > equivalent): upstream's *manual full reindex* path, which is structurally
 > distinct from the auto/incremental path already wired as
 > `startScopedHistoryBackfill` (`SESSION-BACKFILL-DESIGN.md`). Status:
-> **design only, not scheduled** — verdict history in `TASKS.md` #18 (corrected
-> 2026-11-27, PR #49: the two upstream paths are not redundant with each
-> other, and the row's old "nothing to index" blocker is void).
+> **implemented 2026-12-22** (§8: `/memory-index-sessions` command + handle
+> method; host-side call surface still open, see §6 step 3). Verdict history in
+> `TASKS.md` #18 (corrected 2026-11-27, PR #49: the two upstream paths are not
+> redundant with each other, and the row's old "nothing to index" blocker is
+> void).
 >
 > Per `WIRING-CONTRACT.md` §5, host-side wiring (agent-chat call surface,
 > protocol fields) is NOT described here; §6 states only what the fork needs
@@ -21,7 +23,7 @@ one of them:
 | Upstream path | Mechanism | Scoped today |
 | --- | --- | --- |
 | Auto/incremental backfill | `scheduleSessionBackfill` (`src/handlers/session-backfill.ts:70-127`), started at `session_start` (`src/index.ts:266`): stat-only preflight `needsBackfill` (`src/store/session-indexer.ts:539-605`) → `indexChangedSessions` (`:451-509`), newest-first, **cap 50 per startup** | **wired**: `startScopedHistoryBackfill` (`src/scoped/session-search.ts:351-361`), cursor=`updatedAt`, `BACKFILL_SESSIONS_PER_OPEN = 50` (`:249-251`) |
-| Manual full reindex | `/memory-index-sessions` command (`src/handlers/index-sessions.ts:32-106`) → `indexAllSessions` (`src/store/session-indexer.ts:407-442`), **unbounded**, honors retention (`:55-57`) | **absent** |
+| Manual full reindex | `/memory-index-sessions` command (`src/handlers/index-sessions.ts:32-106`) → `indexAllSessions` (`src/store/session-indexer.ts:407-442`), **unbounded**, honors retention (`:55-57`) | **wired** (§8): `/memory-index-sessions` (`src/scoped/maintenance-commands.ts:152-215`, mounted `src/scoped/entry.ts:812-815`) → `runSessionReindex` (`src/scoped/entry.ts:621-643`) |
 
 The manual path is not legacy: no `@deprecated` marker anywhere, and upstream
 still maintains it (CHANGELOG 0.7.21 custom session dir fix; 0.11.0
@@ -34,10 +36,13 @@ The user need survives the tenant model verbatim: with a 50-per-open cap and
 newest-first ordering (`SESSION-BACKFILL-DESIGN.md` B8), a host with hundreds
 of saved sessions converges only after many opens — or a reindex pass was
 interrupted by budget/dispose and the user wants it finished now. The fork
-answer is a **handle method the host calls** (TUI `registerCommand` is inert
-in rpc — the same conclusion as rows #9/#12), not an agent tool: upstream
-models it as a user/admin action, it is a bulk-write operation whose result
-(`sessionsIndexed`/`errors`) has no agent-consumable decision to drive.
+answer is a **handle method the host calls**, plus (2026-12-22, §8) the same
+`/memory-index-sessions` command upstream registers — 接线前(2026-11-27) this
+record judged `registerCommand` "inert in rpc, same as rows #9/#12"; that
+judgement was corrected (AGENTS.md: a command handler is not a forced
+constraint). Not an agent tool: upstream models it as a user/admin action, it
+is a bulk-write operation whose result (`sessionsIndexed`/`errors`) has no
+agent-consumable decision to drive.
 
 ## 1. Facts (verified against `f0e32f8` via the cbm graph, 2026-11-27)
 
@@ -419,3 +424,39 @@ list/load, spy counters), real `DatabaseManager` in temp dir. Anchors use
 | open-time `dbClosed` closure reused as isDisposed | `entry.ts:338,406-409,577,594` | yes |
 | PROVIDER_VERSION = "0.11.0-scoped.9" (not bumped here) | `provider.ts:37` | yes |
 | upstream full-scan mtime window check | `session-indexer.ts:421-429` (in `indexAllSessions`) | yes |
+
+## 8. Command port (2026-12-22, backlog #18 closure)
+
+`/memory-index-sessions` is registered in `src/scoped/maintenance-commands.ts`
+(`registerIndexSessionsCommand`, `:152`; `pi.registerCommand("memory-index-sessions", …)`
+at `:156`) and mounted in `entry.ts:812-815` with
+`{ reindexSessions: runSessionReindex, totals: () => getSessionStats(dbManager) }`.
+The handler mirrors upstream's output shape (`Sessions processed`,
+`Sessions indexed`, `Sessions skipped`, `Errors`, `Database totals`) and
+returns one of the stable notices instead of throwing:
+
+- `SCOPED_REINDEX_NO_SESSION_SEARCH` — `sessionSearchEnabled` is off;
+- `SCOPED_REINDEX_NO_HISTORY_PORT` — no history port was injected;
+- a failure of `reindexSessions` is printed as `❌` with the error text.
+
+`runSessionReindex` (`entry.ts:621-643`) is the same function the handle's
+`reindexSessions()` exposes: it `await ready`, computes
+`retentionCutoffMs(config.sessionRetentionDays ?? 0)` at call time, then calls
+`reindexScopedHistory(dbManager, history, () => currentSessionId, cutoff, backfillGate, dbClosed)`
+(`session-search.ts:554-587`), which runs
+`backfillScopedHistoryOnce(..., { mode: "full", retentionCutoffMs })` under a
+priority gate claim (`gate.run(fn, { priority: true })`) — no cursor skip,
+idempotent via `INSERT OR IGNORE`, so a second run reports
+`Sessions indexed: 0`. Forced class: upstream's
+`index-sessions.ts` scans `SESSIONS_DIR`/`AGENT_ROOT` and opens its own
+`DatabaseManager` (`index-sessions.ts:35,45,46`) — unusable in a tenant; the
+scoped reimplementation reads the injected history port and the tenant's own
+mirror instead. The command does **not** touch upstream files.
+
+Tests: `tests/scoped/commands.test.ts` 8 (history port → mirror, totals
+reported) and 9 (no port → `SCOPED_REINDEX_NO_HISTORY_PORT` notice).
+
+Note on §7 line numbers: they were verified against baseline `f0e32f8`
+(2026-11-27); `src/scoped/entry.ts` has since grown (the handle seam is now
+around `:425-860`), so line references in §7 are historical anchors, while the
+new §8 references are current as of 2026-12-22.

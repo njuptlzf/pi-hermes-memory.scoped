@@ -1789,6 +1789,16 @@
       "risk": "new",
       "anchors": [],
       "baseBlob": null
+    },
+    {
+      "path": "src/scoped/maintenance-commands.ts",
+      "status": "applied",
+      "surface": "scoped commands",
+      "change": "fork-owned ports of upstream's /memory-consolidate and /memory-index-sessions commands: same command names and output shapes, transport replaced by the injected complete callback / history port (runCompaction / runSessionReindex, the same closures behind handle.compact() / handle.reindexSessions())",
+      "reason": "Upstream's handlers are unusable in a tenant: auto-consolidate.ts:321-450 needs ctx.model/ctx.modelRegistry and falls through to execChildPrompt (a subprocess), and index-sessions.ts:35,45,46 scans SESSIONS_DIR/AGENT_ROOT and opens its own DatabaseManager. The command form itself is not a forced constraint (AGENTS.md), so the port keeps it and only swaps the transport.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
     }
   ]
 }

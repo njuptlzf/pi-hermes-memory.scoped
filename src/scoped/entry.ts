@@ -6,7 +6,7 @@
  * FTS5 mirror per scope, the write tool, the `memory_search` read tool, a
  * policy prompt built from what is actually mounted, verbatim current-session
  * recall (`session_search` + live turn indexing, `src/scoped/session-search.ts`),
- * the seven user-facing commands a tenant can serve (see the §9 block in `mount`),
+ * the nine user-facing commands a tenant can serve (see the §9 block in `mount`),
  * and — when the host injects `complete` — correction detection
  * (`src/scoped/correction.ts`) plus background review and session flush
  * (`src/scoped/review-flush.ts`), all three sharing one background gate so
@@ -28,11 +28,14 @@
  *     handler is a read-only listing whose only two tenant-hostile facts are the
  *     `AGENT_ROOT` root and `process.cwd()` (`switch-project.ts:22`, `:70`), so it
  *     now ships as `src/scoped/switch-project-command.ts` with both injected.
- *   - `/memory-consolidate` is absent because its handler consolidates through
- *     `runDirectMemoryCompletion(ctx.model, ctx.modelRegistry)`, a second LLM
- *     path beside the host-injected `complete`; `handle.compact()` is the same
- *     action on the injected path.
- *   - The other seven commands ARE registered (see the §9 block in `mount`).
+ *   - `/memory-consolidate` and `/memory-index-sessions` ship as fork-owned
+ *     ports (`src/scoped/maintenance-commands.ts`): upstream's handlers are a
+ *     subprocess / second-LLM transport and an `AGENT_ROOT` session scan
+ *     (`auto-consolidate.ts:321-450`, `index-sessions.ts:14,45-51`), which is
+ *     the forced constraint — NOT "the command form has no consumer" (backlog
+ *     #12/#18 judgement fix, 2026-12-22). Each port runs the SAME pass as its
+ *     handle method (`compact()` / `reindexSessions()`).
+ *   - The other nine commands ARE registered (see the §9 block in `mount`).
  *     An earlier version of this header claimed commands were "a TUI-only
  *     surface" whose output went through `pi.sendMessage()`. Both halves were
  *     false: registration is mode-independent and handlers speak `ctx.ui`,
@@ -54,14 +57,18 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mkdirSync } from "node:fs";
 import * as path from "node:path";
 import { consolidateViaCompletion } from "./consolidation.js";
-import { runScopedCompaction } from "./compaction.js";
+import {
+  runScopedCompaction,
+  type CompactionPass,
+  type CompactionTarget,
+  type ScopedCompactionResult,
+} from "./compaction.js";
 import { setupScopedReviewFlush, type NudgeMode } from "./review-flush.js";
 import { setupScopedCorrectionDetector } from "./correction.js";
 import { attachScopedSessionIndex, mountScopedSessionSearch, startScopedHistoryBackfill, reindexScopedHistory } from "./session-search.js";
 import type { SessionBackfillStats } from "./session-search.js";
-import { retentionCutoffMs } from "../store/session-indexer.js";
+import { getSessionStats, retentionCutoffMs } from "../store/session-indexer.js";
 import { runScopedSessionRetention } from "./session-retention.js";
-import type { ScopedCompactionResult } from "./compaction.js";
 import type { MemoryCompletion } from "./completion-types.js";
 import type { MemoryHistoryPort } from "./history-types.js";
 import { guardCompletion, type CompletionLimits } from "./completion-guard.js";
@@ -83,6 +90,7 @@ import { attachRetrieval, type RetrievalBudget } from "./retrieval.js";
 import { MemoryStore } from "../store/memory-store.js";
 import type { SkillStore } from "../store/skill-store.js";
 import { registerSwitchProjectCommand } from "./switch-project-command.js";
+import { registerConsolidateCommand, registerIndexSessionsCommand } from "./maintenance-commands.js";
 import { AtomicLockCoordinator } from "../store/atomic-lock-coordinator.js";
 import type { MemoryConfig, SkillIndex } from "../types.js";
 import { replaceOwnedBlocks } from "./prompt-blocks.js";
@@ -139,12 +147,15 @@ const SCOPED_PROJECT_REPAIR_HINT =
  * The guide is written for upstream's machine-wide install, so three kinds of
  * line are false inside a tenant:
  *
- * - Commands this entry never registers — `/memory-consolidate`,
- *   `/memory-index-sessions`, `/memory-sync-markdown` (the same three cited at
- *   the `canRegisterCommands` block below). A guide that teaches them sends the
- *   user to "unknown command". `/memory-switch-project` left this list with
- *   backlog #14: it is registered, and its row — "List all project memories" —
- *   is exactly what the scoped command does.
+ * - Commands this entry never registers — `/memory-sync-markdown`, and only
+ *   that one since backlog #12/#18 ported the other two: their rows
+ *   ("Manually trigger memory cleanup", "Import past sessions for search") are
+ *   now true here, because the ports run the pass through the injected
+ *   `complete` / the injected history port. A guide that teaches an
+ *   unregistered command sends the user to "unknown command".
+ *   `/memory-switch-project` left this list with backlog #14: it is registered,
+ *   and its row — "List all project memories" — is exactly what the scoped
+ *   command does.
  * - The `~/.pi/agent/memory/` location and the `projects-memory/<project>/`
  *   path: the host hands this entry a root, and the tenant's project layout is
  *   `<root>/projects/<slug>` (backlog #7), never the machine-wide
@@ -164,9 +175,9 @@ export const SCOPED_LEARN_OVERRIDES: readonly LearnMemoryLineOverride[] = [
   // mirror holds this tenant's sessions only, not every session on the machine.
   { match: "    Targets: memory, user, failure, project", replacement: "    Targets: memory, user, failure" },
   { match: "    Search past conversations across all sessions", replacement: "    Search past conversations in this tenant" },
-  // Commands: the three that are not registered here (see the block below).
-  { match: "/memory-consolidate   Manually trigger memory cleanup", replacement: null },
-  { match: "/memory-index-sessions Import past sessions for search", replacement: null },
+  // Commands: the one that is not registered here (see the block below).
+  // `/memory-consolidate` and `/memory-index-sessions` left this list with
+  // backlog #12/#18 — both are registered now, so their upstream rows are true.
   { match: "/memory-sync-markdown Backfill Markdown memories into SQLite", replacement: null },
   // /memory-preview-context IS registered, but there are no legacy blocks here.
   { match: "/memory-preview-context Show memory policy or legacy prompt blocks", replacement: "  /memory-preview-context Show the memory policy block" },
@@ -180,7 +191,6 @@ export const SCOPED_LEARN_OVERRIDES: readonly LearnMemoryLineOverride[] = [
   { match: "Legacy mode can still inject full memory blocks for users", replacement: "  This tenant always injects the compact policy block." },
   { match: "who explicitly opt into memoryMode", replacement: null },
   // Troubleshooting: all three repair paths point at commands this entry lacks.
-  { match: "→ /memory-consolidate to merge entries", replacement: "    → Compaction runs automatically here; ask the host to compact now" },
   { match: "→ /memory-sync-markdown to import older Markdown entries", replacement: "    → The mirror re-seeds every time this tenant opens" },
   { match: "→ Files at ~/.pi/agent/memory/ (plain markdown)", replacement: "    → Markdown files live under this tenant's root (ask the host for the path)" },
 ];
@@ -571,6 +581,67 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
       .join("\n\n");
   };
 
+  // ── Shared maintenance definitions (#12 / #18) ───────────────────────────
+  // The handle methods and the command ports registered in `mount()` call
+  // THESE closures, so an interactive surface and a host surface cannot
+  // disagree about the target list, the background gate or the retention
+  // cutoff. Two implementations of one pass is the drift this factoring exists
+  // to prevent.
+  //
+  // `project` is a real pass when this view bound a project store: upstream
+  // consolidates a bound project store too (`src/index.ts:469-475` gives it a
+  // consolidator), and the ported command advertises what it will run.
+  const compactPasses = (): CompactionPass[] => [
+    { target: "memory", store },
+    { target: "failure", store },
+    ...(projectStore !== null ? [{ target: "project" as const, store: projectStore }] : []),
+  ];
+  const runCompaction = async (
+    onStart?: (target: CompactionTarget) => void,
+  ): Promise<ScopedCompactionResult> => {
+    // Legal before mount(): `ready` first, because capacityUsage reads the
+    // in-memory entries and a tenant that has not loaded would falsely
+    // measure as an empty, healthy store (MEMORY-COMPACT-DESIGN.md §2.3).
+    await ready;
+    // The core's `ready` loads scope + profile only; the project store is
+    // created at open and upstream loads it lazily before tool use
+    // (`src/index.ts:246`). Without this read an over-cap project store would
+    // measure as 0 chars and the project pass would report a false no-op.
+    // A load failure rejects the pass instead of silently no-oping.
+    if (projectStore !== null) await projectStore.loadFromDisk();
+    return runScopedCompaction({
+      ...(complete !== undefined ? { complete } : {}),
+      gate: backgroundGate,
+      store,
+      passes: compactPasses(),
+      isDisposed: dbClosed,
+      ...(onStart ? { onStart } : {}),
+    });
+  };
+  const runSessionReindex = async (): Promise<SessionBackfillStats> => {
+    // Backlog #18 (SESSION-REINDEX-DESIGN.md §2.2). Guard order mirrors the
+    // kickoff's arming condition above: session_search off or no history
+    // port = nothing to reindex — reject with a stable message rather than
+    // claiming an empty pass (test 6). `ready` first so the mirror exists,
+    // then chain behind any in-flight open pass via the shared gate (R3).
+    const history = options.history;
+    if (!sessionSearchEnabled) throw new Error("SCOPED_REINDEX_NO_SESSION_SEARCH: session search is disabled for this tenant");
+    if (!history) throw new Error("SCOPED_REINDEX_NO_HISTORY_PORT: host injected no history port to reindex from");
+    await ready;
+    // Retention cutoff computed at CALL time, not mount time (record §2.2):
+    // a tenant reconfigured between opens prunes/reindexes against the
+    // window in force now. 0 = retention off = no guard (all listed reindexed).
+    const cutoff = retentionCutoffMs(config.sessionRetentionDays ?? 0);
+    return reindexScopedHistory(
+      dbManager,
+      history,
+      () => currentSessionId,
+      cutoff,
+      backfillGate,
+      dbClosed,
+    );
+  };
+
   return {
     roots,
     layout,
@@ -698,15 +769,25 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
       // reaches a web host (agent-chat: SSE `ui_notify` → CUSTOM `notify` →
       // toast). Omitting a path upstream runs is a divergence, not a saving.
       //
-      // Two are still NOT registered, each for its own constraint:
+      // One is still NOT registered:
       //   /memory-sync-markdown   readdirSync(agentRoot) (sync-markdown-memories.ts:52-72)
       //                           — scans an AGENT_ROOT legacy layout
-      //   /memory-consolidate     its handler consolidates through
-      //                           runDirectMemoryCompletion(ctx.model, ctx.modelRegistry)
-      //                           (auto-consolidate.ts:340, review-memory-ops.ts:775-784),
-      //                           a SECOND LLM path that bypasses the host-injected
-      //                           `complete`. The same action ships as
-      //                           `handle.compact()`, which uses that injection.
+      //
+      // The two maintenance commands left that list with backlog #12/#18. The
+      // judgement that closed them ("a command form has no consumer") was wrong
+      // on upstream's own evidence (AGENTS.md §"a registerCommand handler is
+      // not a forced constraint"); what is real is the transport:
+      //   /memory-consolidate     upstream's handler needs ctx.model /
+      //                           ctx.modelRegistry + execChildPrompt
+      //                           (auto-consolidate.ts:321-450) — unusable
+      //                           in-tenant, so the port calls the injected
+      //                           `complete` through `runScopedCompaction`.
+      //   /memory-index-sessions  upstream scans SESSIONS_DIR under AGENT_ROOT
+      //                           and opens a second DB beside it
+      //                           (index-sessions.ts:14,45-51); the port walks
+      //                           the injected history port into this tenant's
+      //                           mirror — the same pass as reindexSessions().
+      // Both are capability-gated: no injection, no advertised command.
       if (canRegisterCommands) {
         registerInsightsCommand(observedPi, store, () => projectStore, () => project, dbManager);
         registerSkillsCommand(pi, skillStore);
@@ -721,6 +802,17 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
         registerLearnMemoryCommand(pi, scopedLearnOverrides(projectStore !== null));
         registerPreviewContextCommand(observedPi, store, () => projectStore, () => project, config, standingStore);
         if (standingStore) registerStandingPinCommand(pi, standingStore);
+        // #12 / #18 (src/scoped/maintenance-commands.ts): the command form is
+        // upstream's, the transport is this adapter's. Registered
+        // unconditionally like upstream (index.ts:399-407): a tenant opened
+        // without `complete` or without a history port still HAS the command,
+        // and invoking it reports which capability is missing instead of
+        // "unknown command" — the guide's command rows stay true either way.
+        registerConsolidateCommand(pi, { targets: compactPasses().map((pass) => pass.target), compact: runCompaction });
+        registerIndexSessionsCommand(pi, {
+          reindexSessions: runSessionReindex,
+          totals: () => getSessionStats(dbManager),
+        });
       }
       // session_search + live indexing of the current session
       // (SESSION-SEARCH-DESIGN.md §4.2): the tool registers through the
@@ -790,40 +882,12 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
       }
     },
     async compact() {
-      // Legal before mount(): the closure captures the same store/complete/gate
-      // the mount-time consolidator uses (MEMORY-COMPACT-DESIGN.md §2.3).
-      // `ready` first: capacityUsage reads the in-memory entries, and before
-      // the disk load a tenant would falsely measure as an empty, healthy store.
-      await ready;
-      return runScopedCompaction({
-        ...(complete !== undefined ? { complete } : {}),
-        gate: backgroundGate,
-        store,
-        isDisposed: dbClosed,
-      });
+      // Same closure the `/memory-consolidate` port runs (see `runCompaction`).
+      return runCompaction();
     },
     async reindexSessions() {
-      // Backlog #18 (SESSION-REINDEX-DESIGN.md §2.2). Guard order mirrors the
-      // kickoff's arming condition above: session_search off or no history
-      // port = nothing to reindex — reject with a stable message rather than
-      // claiming an empty pass (test 6). `ready` first so the mirror exists,
-      // then chain behind any in-flight open pass via the shared gate (R3).
-      const history = options.history;
-      if (!sessionSearchEnabled) throw new Error("SCOPED_REINDEX_NO_SESSION_SEARCH: session search is disabled for this tenant");
-      if (!history) throw new Error("SCOPED_REINDEX_NO_HISTORY_PORT: host injected no history port to reindex from");
-      await ready;
-      // Retention cutoff computed at CALL time, not mount time (record §2.2):
-      // a tenant reconfigured between opens prunes/reindexes against the
-      // window in force now. 0 = retention off = no guard (all listed reindexed).
-      const cutoff = retentionCutoffMs(config.sessionRetentionDays ?? 0);
-      return reindexScopedHistory(
-        dbManager,
-        history,
-        () => currentSessionId,
-        cutoff,
-        backfillGate,
-        dbClosed,
-      );
+      // Same closure the `/memory-index-sessions` port runs (`runSessionReindex`).
+      return runSessionReindex();
     },
     async listSkills() {
       await ready;

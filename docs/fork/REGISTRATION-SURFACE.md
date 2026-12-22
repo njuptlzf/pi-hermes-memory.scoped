@@ -52,7 +52,7 @@
 
 | # | 上游调用点 | 命令 | scoped 对应 | 状态 | 断点 |
 |---|---|---|---|---|---|
-| C1 | `index.ts:476` | `/memory-consolidate` |  | **已接**（TASKS #6；命令形式不注册） | 命令侧走 `runDirectMemoryCompletion(ctx.model/…Registry)`（`auto-consolidate.ts:340`），是绕过注入 `complete` 的第二条 LLM 路径 |
+| C1 | `index.ts:476` | `/memory-consolidate` | `src/scoped/maintenance-commands.ts:69`，挂 `entry.ts:811` | **已接**（TASKS #12） | 接线前(2026-12-22): 命令形式不注册 — 上游 handler 走 `runDirectMemoryCompletion(ctx.model/…Registry)` + `execChildPrompt`（`auto-consolidate.ts:340,321-450`），是绕过注入 `complete` 的第二条 LLM 路径；现状: 端口保留命令形式、换掉传输，走 `runCompaction` → `runScopedCompaction`（与 `handle.compact()` 同源，目标 memory/failure/绑定的 project） |
 | C2 | `index.ts:482` | `/memory-insights` | `entry.ts` §9 | **已接**（TASKS #10） | `registerInsightsCommand`（`insights.ts:64`），store + dbManager |
 | C3 | `index.ts:483` | `/memory-skills` | `entry.ts` §9 | **已接**（TASKS #11） | 命令 + 工具 `skill_manage` + handle `listSkills()` |
 | C4 | `index.ts:484` | `/memory-interview` | `entry.ts` §9 | **已接**（TASKS #13） | `registerInterviewCommand`（`interview.ts:13`） |
@@ -61,6 +61,7 @@
 | C7 | `index.ts:487` | `/memory-sync-markdown` | 无 | **不做**（TASKS #16；not-applicable） | 扫 `AGENT_ROOT` 遗留布局（`sync-markdown-memories.ts:52-72`） |
 | C8 | `index.ts:488` | `/memory-preview-context` | `entry.ts` §9 | **已接**（TASKS #17） | `registerPreviewContextCommand`（`preview-context.ts:25`） |
 | C9 | `index.ts:489` | `/memory-pin`（`standingStore` 门控） | `entry.ts` §9 | **已接**（TASKS #9；模型写面 forbidden） | `registerStandingPinCommand`（`standing-pin.ts:52`）写租户 `standingFile` |
+| C10 | `index.ts:506` | `/memory-index-sessions` | `src/scoped/maintenance-commands.ts:156`，挂 `entry.ts:812-815` | **已接**（TASKS #18） | 上游 handler 扫 `SESSIONS_DIR`/`AGENT_ROOT` 并自开 `DatabaseManager`（`index-sessions.ts:35,45,46`）；端口改为走注入 history port 的 `reindexScopedHistory`（`session-search.ts:554`，`mode:"full"`，与 `handle.reindexSessions()` 同源） |
 
 > **C 组的真实断点不是传输层**（2026-12-14 更正；此前写的 `pi.sendMessage()`
 > 宿主未实现是错的）。命令 handler **会执行**——`prompt()` 对 `/` 前缀派发
@@ -71,4 +72,6 @@
 > 自身没有也不该有 AG-UI**——命令只对 Pi API 编程，"帧有没有渲染端"是宿主的事。
 > 所以每一行的理由都是**逐行的**（`wiring-verdict.md` §A 的六分类），不存在
 > 一个共同的传输断点。2026-12-15 按这条把 6 条注册**补上**（C2/C3/C4/C6/C8/C9）；
-> 剩下 3 条各带自己的约束——C1 第二条 LLM 路径、C5 project 轴、C7 `AGENT_ROOT`。
+> 2026-12-22 把 C1/C10 也补上（传输换成注入的 `complete` / history port，命令形式
+> 照 upstream 注册；TASKS #12/#18 的「命令形式无消费者」判据被纠正）。现在只剩
+> C7 不接（`AGENT_ROOT` 遗留布局，不做），C5 已接但保留 project 轴注入的断点说明。

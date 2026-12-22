@@ -8,8 +8,8 @@ import { openScopedHermesMemory, SCOPED_LEARN_OVERRIDES, type ScopedHermesHandle
 
 /**
  * Both defects in this file are the same shape: user-facing text in this entry
- * tells the reader to run `/memory-sync-markdown` (or one of its three siblings),
- * but no tenant registers those commands — following the instruction yields
+ * tells the reader to run `/memory-sync-markdown`, but no tenant registers that
+ * command — following the instruction yields
  * "unknown command". They are separate surfaces, so they get separate fixtures:
  *
  * 1. `/learn-memory-tool` — a ported command whose guide is upstream's
@@ -74,8 +74,6 @@ describe("tenant /learn-memory-tool guide", () => {
     const text = await wholeGuide(SCOPED_LEARN_OVERRIDES);
 
     for (const phantom of [
-      "/memory-consolidate",
-      "/memory-index-sessions",
       "/memory-sync-markdown",
       "~/.pi/agent/memory",
       "projects-memory/",
@@ -95,7 +93,9 @@ describe("tenant /learn-memory-tool guide", () => {
       "  /memory-preview-context Show the memory policy block",
       "  This tenant always injects the compact policy block.",
       "  There is no second injection mode to switch to.",
-      "    → Compaction runs automatically here; ask the host to compact now",
+      "  /memory-consolidate   Manually trigger memory cleanup",
+      "  /memory-index-sessions Import past sessions for search",
+      "    → /memory-consolidate to merge entries",
       "    → The mirror re-seeds every time this tenant opens",
       "    → Markdown files live under this tenant's root (ask the host for the path)",
     ]) {
