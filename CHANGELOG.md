@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0-scoped.4] - 2026-12-22
+
+Fork release carrying the two remaining command ports (backlog #12/#18, PR #105).
+
+### Added
+- **`/memory-consolidate` and `/memory-index-sessions` are now registered (backlog #12/#18, PR #105)**: the last two command surfaces a tenant can serve. `/memory-consolidate` reuses the upstream `registerConsolidateCommand` form with the pass running through the injected `complete` (the shared `runCompaction` closure) over the memory/failure targets plus the host-bound project target; `/memory-index-sessions` runs the same `runSessionReindex` closure as `handle.reindexSessions()` with `mode: "full"`. The old "no consumer" ruling was a divergence with no constraint (AGENTS.md §"a registerCommand handler is not a forced constraint"); the real constraint is the transport the upstream handler uses (`auto-consolidate.ts:321-450`) and its `AGENT_ROOT` session scan (`index-sessions.ts:35,45,46`). New `src/scoped/maintenance-commands.ts`; no upstream file changed. Design: `docs/fork/MEMORY-COMPACT-DESIGN.md` §9, `docs/fork/SESSION-REINDEX-DESIGN.md` §8.
+
 ## [0.13.0-scoped.3] - 2026-12-18
 
 ### Added
