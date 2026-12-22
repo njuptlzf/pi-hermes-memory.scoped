@@ -71,6 +71,10 @@ export async function consolidateViaCompletion(
 
   const outcome = await runMemoryOps({
     store,
+    // The project pass reads AND writes the project store: operations carry
+    // target "project", and applyReviewOperations refuses them without a
+    // projectStore binding (`review-memory-ops.ts:558-564`).
+    ...(toolTarget === "project" ? { projectStore: store } : {}),
     systemPrompt: DIRECT_CONSOLIDATION_SYSTEM_PROMPT,
     userPrompt,
     complete,

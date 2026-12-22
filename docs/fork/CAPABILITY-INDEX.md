@@ -45,7 +45,7 @@ version bump — archived in `UPSTREAM-0131-REVIEW.md`).
 
 | Capability | Record | Where the verdict lives | Multi-tenant | Enablement |
 |---|---|---|---|---|
-| `/memory-consolidate` → `handle.compact()` | [CAP-06](capability/CAP-06-manual-consolidate.md) | → TASKS #12 | applicable-with-constraint | `ctx.complete` |
+| `/memory-consolidate` command + `handle.compact()` | [CAP-06](capability/CAP-06-manual-consolidate.md) | → TASKS #12 | applicable-with-constraint | `ctx.complete` |
 | `/memory-insights` | [CAP-07](capability/CAP-07-memory-insights-command.md) | → TASKS #10 (已实现) | applicable | — |
 | `/memory-skills` + `skill_manage` + `handle.listSkills()` | [CAP-08](capability/CAP-08-memory-skills-command.md) | → TASKS #11 (已发布) | applicable-with-constraint | `config.skillsEnabled` |
 | `/memory-interview` | [CAP-09](capability/CAP-09-memory-interview-command.md) | → TASKS #13 (已实现) | applicable | — |
@@ -54,7 +54,7 @@ version bump — archived in `UPSTREAM-0131-REVIEW.md`).
 | `/memory-sync-markdown` | [CAP-12](capability/CAP-12-sync-markdown-command.md) | → TASKS #16 | not-applicable | — |
 | `/memory-preview-context` | [CAP-13](capability/CAP-13-preview-context-command.md) | → TASKS #17 (已实现) | applicable | — |
 | `/memory-pin` | [CAP-14](capability/CAP-14-memory-pin-command.md) | → TASKS #9 (已实现；模型写面 forbidden) | applicable (user write) | `config.standingInstructionsEnabled` |
-| `/memory-index-sessions` → `handle.reindexSessions()` | [CAP-15](capability/CAP-15-index-sessions-command.md) | → TASKS #18 | applicable-with-constraint | `ctx.history` |
+| `/memory-index-sessions` command + `handle.reindexSessions()` | [CAP-15](capability/CAP-15-index-sessions-command.md) | → TASKS #18 | applicable-with-constraint | `ctx.history` |
 
 ### Background capabilities
 

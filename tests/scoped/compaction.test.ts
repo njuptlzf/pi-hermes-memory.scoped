@@ -226,6 +226,48 @@ describe("manual compaction (handle.compact)", () => {
     assert.equal(profile.getUserEntries().join("§"), userBefore, "profile untouched");
   });
 
+  it("a bound project store is a pass of its own — project entries shrink under target 'project'", async () => {
+    // Backlog #12/#18: upstream gives a bound project store its own consolidator
+    // (index.ts:469-475, toolTarget "project"), and the ported command advertises
+    // that pass. Before this, a tenant's project store never compacted at all.
+    const root = tempRoot("project-pass");
+    const projectDir = path.join(root, "memory", "projects", "alpha");
+    fs.mkdirSync(projectDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectDir, MEMORY_FILE),
+      "alpha verbose duplicate one <!-- created=2026-01-01, last=2026-01-01 -->\n§\n"
+      + "alpha verbose duplicate two <!-- created=2026-01-01, last=2026-01-01 -->",
+    );
+    const projectPlan = JSON.stringify({
+      operations: [
+        { action: "remove", target: "project", old_text: "alpha verbose duplicate one" },
+        { action: "remove", target: "project", old_text: "alpha verbose duplicate two" },
+        { action: "add", target: "project", content: "alpha: merged" },
+      ],
+    });
+    const stub = completion(projectPlan);
+    const fake = fakePi();
+    const handle = createScopedHermesMemory({
+      storageRoot: root,
+      complete: stub.complete,
+      project: "alpha",
+      config: { memoryCharLimit: 120 },
+    })(fake.pi);
+    handles.push(handle);
+    await handle.ready;
+
+    const result = await handle.compact();
+    assert.deepEqual(result.targets.map((t) => t.target), ["memory", "failure", "project"]);
+    const project = result.targets.find((t) => t.target === "project")!;
+    assert.equal(project.consolidated, true, JSON.stringify(result));
+    assert.equal(project.noop, false);
+    assert.ok(
+      handle.projectStore!.capacityUsage("memory") <= handle.projectStore!.capacityGoal("memory"),
+      "the project store converged inside its own goal",
+    );
+    assert.equal(stub.calls(), 1, "only the over-goal project pass paid a completion");
+  });
+
   it("a non-shrinking plan reports failure honestly and leaves the store intact", async () => {
     const growPlan = JSON.stringify({
       operations: [
