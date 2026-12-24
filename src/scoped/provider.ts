@@ -26,7 +26,7 @@ import {
 } from "./observability.js";
 
 /** Must equal package.json `version`; a test asserts it, so a release cannot drift. */
-export const PROVIDER_VERSION = "0.13.0-scoped.4";
+export const PROVIDER_VERSION = "0.13.0-scoped.5";
 
 export const PROVIDER_ID = "hermes-scoped";
 
