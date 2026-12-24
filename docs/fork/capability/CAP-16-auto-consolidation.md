@@ -26,7 +26,7 @@ pure functions.
 ## 3. Fork state today
 
 - `store.setConsolidator((target, signal) => consolidateViaCompletion(store, {...}))`
-  bound once per tenant (`entry.ts:471-477`), first-opener-wins under the pool.
+  bound once per tenant (`entry.ts:873-879`), first-opener-wins under the pool.
 - `memoryOverflowStrategy` read by the store itself (`memory-store.ts:159-160`),
   defaulting from `autoConsolidate`.
 - Skips when no `complete` was injected — the tenant degrades to `reject` on
@@ -34,7 +34,9 @@ pure functions.
 
 ## 4. What is missing
 
-`none`.
+`none` for this record. The policy-only overflow-episode lifecycle sweep
+(`MemoryStore.runOverflowSweep`) is a separate sub-surface documented in CAP-47
+(authoritative status in `TASKS.md` row #28).
 
 ## 5. How to turn it on
 

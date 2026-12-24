@@ -1799,6 +1799,46 @@
       "risk": "new",
       "anchors": [],
       "baseBlob": null
+    },
+    {
+      "path": "docs/fork/capability/CAP-47-overflow-episode-sweep.md",
+      "status": "applied",
+      "surface": "fork documentation",
+      "change": "implementation-detail record for the policy-only overflow-episode lifecycle sweep (TASKS #28, 已实现): scope + bound project runOverflowSweep, consolidator/projectCharLimit alignment, layered-facade and backgroundGate constraints",
+      "reason": "Fork-owned capability record; never conflicts on merge. Registered so the CI gate accepts the new markdown file.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
+    },
+    {
+      "path": "docs/fork/OVERFLOW-SWEEP-DESIGN.md",
+      "status": "applied",
+      "surface": "fork documentation",
+      "change": "implementation contract (UPSTREAM-MAPPING.md §3.2) for wiring MemoryStore.runOverflowSweep at session_start for scope + bound project stores (TASKS #28).",
+      "reason": "Fork-owned design record; never conflicts on merge. Registered so the CI gate accepts the new markdown file.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
+    },
+    {
+      "path": "src/scoped/overflow-sweep.ts",
+      "status": "applied",
+      "surface": "scoped lifecycle sweep",
+      "change": "fork-owned session_start overflow-episode sweep runner (createOverflowEpisodeSweep) over core.scopeStore and per-view projectStore, serialized through the shared BackgroundGate and draining cleanly under erase().",
+      "reason": "Fork-owned file. Lifecycle trigger composition for upstream MemoryStore.runOverflowSweep (TASKS #28); touches no upstream file.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
+    },
+    {
+      "path": "tests/scoped/overflow-sweep.test.ts",
+      "status": "applied",
+      "surface": "scoped tests",
+      "change": "behavior tests for policy-only overflow-episode sweep on session_start (scope, grace window, projectCharLimit/project target, layered store, no completion, gate serialization, no project slug).",
+      "reason": "Fork-owned test file; never conflicts on merge. Registered so the CI gate accepts the new file.",
+      "risk": "new",
+      "anchors": [],
+      "baseBlob": null
     }
   ]
 }

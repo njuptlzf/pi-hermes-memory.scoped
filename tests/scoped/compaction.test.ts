@@ -251,7 +251,9 @@ describe("manual compaction (handle.compact)", () => {
       storageRoot: root,
       complete: stub.complete,
       project: "alpha",
-      config: { memoryCharLimit: 120 },
+      // Project store budget is projectCharLimit (upstream src/index.ts:225),
+      // aligned in overflow-sweep wiring; set it explicitly to force over-goal.
+      config: { memoryCharLimit: 120, projectCharLimit: 120 },
     })(fake.pi);
     handles.push(handle);
     await handle.ready;
