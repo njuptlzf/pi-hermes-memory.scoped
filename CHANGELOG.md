@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0-scoped.5] - 2026-12-24
+
+Fork release carrying the policy-only overflow-episode lifecycle sweep (backlog #28, PR #108).
+
+### Added
+- **Policy-only overflow-episode lifecycle sweep is now wired for scope and bound project stores (backlog #28, PR #108)**: `session_start` now fires a fire-and-forget `runOverflowSweep()` after `await ready` (matching upstream `src/index.ts:340-342`), so overdue `.overflow-episodes.json` episodes armed by policy-only `memory`/`failure` writes consolidate once `overflowGraceMs` has passed instead of staying open forever. New fork-owned `src/scoped/overflow-sweep.ts` runs the sweep under the shared `backgroundGate` (so review/flush/correction/`compact()` never overlap, and `erase()` drain never re-enters via `isDisposed()`), calling `core.scopeStore.runOverflowSweep()` directly (the layered facade leaves `runOverflowSweep` unrouted) and then `projectStore.loadFromDisk()` + `projectStore.runOverflowSweep()`. Per-view `projectStore.setConsolidator` is bound with upstream's `toolTarget` mapping (`src/index.ts:472`) so project policy-only writes arm episodes too. `projectStore` now also receives `memoryCharLimit: config.projectCharLimit` (`entry.ts:456`, upstream `src/index.ts:225` — decision: align and document, closing the unforced drift where project budget ignored `projectCharLimit`). Requires injected `complete` + `memoryOverflowStrategy: "auto-consolidate"` + `memoryMode: "policy-only"` (all defaults with `complete` present). No upstream source file changed. Design: `docs/fork/OVERFLOW-SWEEP-DESIGN.md`, detail: `docs/fork/capability/CAP-47-overflow-episode-sweep.md`, tests: `tests/scoped/overflow-sweep.test.ts` (T1–T7).
+
 ## [0.13.0-scoped.4] - 2026-12-22
 
 Fork release carrying the two remaining command ports (backlog #12/#18, PR #105).
