@@ -13,7 +13,7 @@
 > Rules for wiring at all live in [`WIRING-CONTRACT.md`](WIRING-CONTRACT.md) and
 > [`WIRING-RATIONALE.md`](WIRING-RATIONALE.md).
 
-Last reconciled: 2026-12-20 at `7b505ef`, fork line `0.13.0-scoped.3`,
+Last reconciled: 2026-12-24 on base `4339d04` (#28 overflow-episode sweep wired; previous sync 2026-12-20 at `7b505ef`), fork line `0.13.0-scoped.4`,
 upstream base `0.13.0` (upstream `0.13.1` absorbed 2026-12-20 with no fork
 version bump — archived in `UPSTREAM-0131-REVIEW.md`).
 
@@ -61,6 +61,7 @@ version bump — archived in `UPSTREAM-0131-REVIEW.md`).
 | Capability | Record | Where the verdict lives | Multi-tenant | Enablement |
 |---|---|---|---|---|
 | auto-consolidation on overflow | [CAP-16](capability/CAP-16-auto-consolidation.md) | — (wired) | applicable | `ctx.complete` + `memoryOverflowStrategy` |
+| overflow-episode lifecycle sweep (policy-only) | [CAP-47](capability/CAP-47-overflow-episode-sweep.md) | — (wired, `TASKS.md` row #28) | applicable | `ctx.complete` + `memoryOverflowStrategy` (`auto-consolidate`) |
 | background review | [CAP-17](capability/CAP-17-background-review.md) | → TASKS #6 | applicable | `config.reviewEnabled`, `nudgeInterval` |
 | session flush at shutdown | [CAP-18](capability/CAP-18-session-flush.md) | → TASKS #25 | applicable | `flushOnShutdown`, `flushMinTurns`, `flushRecentMessages` |
 | correction detection | [CAP-19](capability/CAP-19-correction-detection.md) | → TASKS #5 | applicable | `config.correctionDetection` |

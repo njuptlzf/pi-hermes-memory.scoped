@@ -31,9 +31,11 @@
 | # | 上游调用点 | 事件 | 作用 | scoped 对应 | 状态 |
 |---|---|---|---|---|---|
 | A1 | `index.ts:144` | `resources_discover` | 向 Pi 运行时公布技能根（`{skillPaths}`） | `entry.ts:675` **`pi.on("resources_discover")`**（`skillsEnabled` 门控） | **已接**（TASKS #2 discovery 半边） |
-| A2 | `index.ts:379` | `session_start` | 启动引导：读盘、刷新项目上下文、技能迁移/建目录 | `entry.ts:394` **只有 `await ready`** | 已接（但只做了"就绪"） |
+| A2 | `index.ts:379` | `session_start` | 启动引导：读盘、刷新项目上下文、技能迁移/建目录 | `entry.ts:683-688` `await ready` + policy-only 溢出扫描（见 A2c） | 已接（就绪 + 溢出扫描） |
 | A2a | `index.ts:386`（A2 内部） | — | `migrateLegacySkills()` 迁移旧格式技能 | 无 | 不接（TASKS #2 的 migration 半边；该行整体为可接）·空转：源=目标 |
 | A2b | `index.ts:387`（A2 内部） | — | `ensureDiscoveredRoots()` 建技能目录 | 无 | **不做**（TASKS #20；仅 `mkdir`，写入路径自建） |
+| A2c | `index.ts:343`（A2 启动初始化内部 `createMemoryInitializer`，`src/index.ts:274,339-347`） | `session_start` 初始化边界 | policy-only 溢出片段到期后全局 store 自动整合（`store.runOverflowSweep()`） | `src/scoped/overflow-sweep.ts`（`createOverflowEpisodeSweep`，`entry.ts:611-617` 构建，`entry.ts:683-688` `session_start` fire-and-forget 触发，直接扫 `core.scopeStore`） | **已接**（TASKS #28） |
+| A2d | `index.ts:260`（`bindProjectFromCwd` 内部，`src/index.ts:236-265`） | 项目新绑定后 | 新绑定项目 store 的溢出片段整合（`newlyBound.runOverflowSweep()`） | `entry.ts:891-898` `projectStore.setConsolidator`（`toolTarget: "project"`）+ `entry.ts:456` `projectCharLimit` + `overflow-sweep.ts` 项目扫描（`session_start` 触发） | **已接**（TASKS #28） |
 | A3 | `index.ts:394` | `before_agent_start` | 注入 memory policy / standing 段落 | `entry.ts:399` `promptSection()` | **已接** |
 | A4 | `index.ts:492` | `message_end` | 捕获用户/助手消息（纠正检测等） | 未订阅（scoped 走 `review-flush` 与 `correction.ts`） | 已接（等价路径） |
 | A5 | `index.ts:519` | `session_shutdown` | flush / 落盘 / 释放 | `session-search.ts:234` 亦有 + `review-flush` | **已接** |

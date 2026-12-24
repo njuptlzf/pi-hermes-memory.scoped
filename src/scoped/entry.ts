@@ -57,6 +57,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mkdirSync } from "node:fs";
 import * as path from "node:path";
 import { consolidateViaCompletion } from "./consolidation.js";
+import { createOverflowEpisodeSweep } from "./overflow-sweep.js";
 import {
   runScopedCompaction,
   type CompactionPass,
@@ -448,7 +449,13 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
   const projectStore =
     project === null
       ? null
-      : new MemoryStore({ ...config, memoryDir: path.join(layout.projectsRoot, project) });
+      : new MemoryStore({
+          ...config,
+          // Upstream `src/index.ts:225` builds project stores on
+          // `projectCharLimit`, not `memoryCharLimit` (both default to 5000).
+          memoryCharLimit: config.projectCharLimit,
+          memoryDir: path.join(layout.projectsRoot, project),
+        });
   // `MemoryStore.saveToDisk` writes its temp file *inside* `memoryDir`
   // (`memory-store.ts:997`), so the directory must exist before the first write.
   // Upstream creates the project directory on first bind (`src/project.ts`
@@ -596,6 +603,18 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
     { target: "failure", store },
     ...(projectStore !== null ? [{ target: "project" as const, store: projectStore }] : []),
   ];
+  // Policy-only overflow-episode sweep (TASKS #28, OVERFLOW-SWEEP-DESIGN.md):
+  // fired fire-and-forget from session_start, serialized on the shared
+  // backgroundGate so review/flush/correction/compact never overlap it and
+  // erase() drains it. Scope targets core.scopeStore directly (layered facade
+  // leaves runOverflowSweep unrouted); project is this view's own store.
+  const runOverflowSweep = complete === undefined ? null : createOverflowEpisodeSweep({
+    scopeStore: core.scopeStore,
+    projectStore,
+    ready,
+    gate: backgroundGate,
+    isDisposed: dbClosed,
+  });
   const runCompaction = async (
     onStart?: (target: CompactionTarget) => void,
   ): Promise<ScopedCompactionResult> => {
@@ -663,6 +682,9 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
 
       pi.on("session_start", async () => {
         await ready;
+        // Upstream fires runOverflowSweep fire-and-forget at the lifecycle
+        // boundary (`src/index.ts:340-342`), never blocking the first prompt.
+        if (runOverflowSweep !== null) void runOverflowSweep().catch(() => {});
       });
 
       if (options.injectPrompt !== false) {
@@ -862,6 +884,18 @@ function openWithRoots(options: ScopedHermesOptions, roots: ScopedRoots): Scoped
             ok: true,
           });
         }
+        // Project store is per-view (unlike core.scopeStore), so its
+        // consolidator binds per view with this view's `complete` — outside
+        // the consolidatorViews once-per-tenant guard. toolTarget mapping is
+        // verbatim upstream `src/index.ts:471-473`.
+        projectStore?.setConsolidator((target, signal) =>
+          consolidateViaCompletion(projectStore, {
+            target,
+            toolTarget: target === "memory" ? "project" : target,
+            complete,
+            signal,
+          }),
+        );
         // Background review (turn-triggered) and flush (shutdown), using the
         // same injected completion. Off when no capability was injected.
         // Correction detection shares the gate with them: all three can fire
